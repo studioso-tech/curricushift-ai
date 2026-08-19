@@ -80,7 +80,7 @@ Phase 1（基盤構築）進行中。詳細は「開発マスタスケジュー�
 
 ## Setup
 
-> TODO(Phase 8): 再現手順を実機で1から検証して確定する。以下は暫定。
+> Phase 1 時点で実機検証済み。Phase 8 でクリーンな環境から再検証して確定する。
 
 ### 1. 前提
 
@@ -91,25 +91,40 @@ Phase 1（基盤構築）進行中。詳細は「開発マスタスケジュー�
 ### 2. GCP セットアップ
 
 ```powershell
-# API 有効化・Firestore 作成
+# API 有効化（Cloud Run / Firestore / Vertex AI 他）と Firestore データベース作成
 .\scripts\setup_gcp.ps1 -ProjectId <YOUR_PROJECT_ID>
+gcloud auth application-default login
+gcloud auth application-default set-quota-project <YOUR_PROJECT_ID>
 ```
 
 ### 3. ローカル実行
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-Copy-Item .env.example .env    # 値を埋める
-uvicorn app.main:app --reload
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env    # GOOGLE_CLOUD_PROJECT を埋める
+
+# TLS 傍受を行うアンチウイルスが入っている環境のみ（無ければ自動でスキップされる）
+.\scripts\make_ca_bundle.ps1
+
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
+
+`curl http://localhost:8000/healthz` で設定の読み込みを確認できる。
 
 ### 4. Cloud Run デプロイ
 
 ```powershell
 # TODO(Phase 7): デプロイ手順を確定
 ```
+
+### 開発環境に関する注意
+
+開発機に **Norton 等の SSL/TLS スキャン**が入っている場合、Google API への通信が
+再署名され、gRPC（Firestore）と HTTPS（OAuth）が別々の理由で失敗する。
+`scripts/make_ca_bundle.ps1` と [`app/local_tls.py`](app/local_tls.py) がこれを吸収する
+（証明書検証は無効化していない。詳細はモジュールの docstring 参照）。
+Cloud Run 上では `certs/` が存在しないため自動的に no-op になる。
 
 ---
 

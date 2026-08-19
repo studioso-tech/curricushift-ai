@@ -10,3 +10,6 @@ fastapi
 uvicorn[standard]
 pydantic>=2
 python-dotenv
+
+# ローカル開発でのTLS傍受対策（OSの証明書ストアを使う）。詳細は app/local_tls.py
+truststore

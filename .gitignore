@@ -1,5 +1,8 @@
 # 認証情報・環境変数
 .env
+
+# ローカル環境固有の CA バンドル（scripts/make_ca_bundle.ps1 で再生成する）
+certs/
 *.json.key
 service-account*.json
 credentials*.json

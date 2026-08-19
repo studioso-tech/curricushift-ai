@@ -1,0 +1,294 @@
+"""CurricuShift AI — Firestore データモデルとミューテーション・パッチのスキーマ定義。
+
+このモジュールが本プロジェクトの設計上の中核。カリキュラムを「文字列」ではなく
+「状態を持つDAG」として表現し、エージェントによる書き換えを JSON Schema で
+拘束することで、LLM の自由記述に依存しない再現性を担保する。
+
+Firestore コレクション構成:
+    users/{uid}
+    curricula/{cid}
+    curricula/{cid}/nodes/{nid}
+    curricula/{cid}/mutations/{mid}
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+
+from pydantic import BaseModel, Field
+
+
+# ---------------------------------------------------------------------------
+# 列挙型
+# ---------------------------------------------------------------------------
+
+
+class LearningPersona(str, Enum):
+    """学習特性。セッションを通じてプロファイリングし、以後の出題トーンに反映する。"""
+
+    CODE_FIRST = "code_first"
+    THEORY_FIRST = "theory_first"
+    VISUAL = "visual"
+    UNKNOWN = "unknown"
+
+
+class NodeType(str, Enum):
+    """学習ノードの種別。UI 上の見た目と、ミューテーション時の分割方針を決める。"""
+
+    CONCEPT = "concept"        # 直感的理解・アナロジー
+    THEORY = "theory"          # 数式・形式的定義
+    HANDS_ON = "hands_on"      # 手を動かす実装
+    PROJECT = "project"        # 統合的な実践課題
+    APPLICATION = "application"  # 学習内容を自分の実務に照らす点検ノード
+    QUIZ = "quiz"              # 理解度確認
+
+
+class NodeStatus(str, Enum):
+    """ノードの進行状態。
+
+    REFERENCE_ONLY は「学習経路から外れたが参照はできる」状態で、
+    DEMOTE_TO_REFERENCE ミューテーションの着地点。
+    NEEDS_REVIEW は知識源の更新によって完了状態が巻き戻された状態。
+    """
+
+    TODO = "todo"
+    IN_PROGRESS = "in_progress"
+    DONE = "done"
+    REFERENCE_ONLY = "reference_only"
+    NEEDS_REVIEW = "needs_review"
+
+
+class Difficulty(str, Enum):
+    EASY = "easy"
+    MEDIUM = "medium"
+    HARD = "hard"
+
+
+class MutationType(str, Enum):
+    """DAG に対して発行できる操作。Phase 4 で実装する4種を核とする。
+
+    企画書 4章の定義に対応。デモシナリオ4本はすべてこの組み合わせで説明できる。
+    """
+
+    NODE_SPLIT = "NODE_SPLIT"                    # 1ノードを段階的な複数ノードへ分割
+    PREREQ_REWIRE = "PREREQ_REWIRE"              # 前提条件の張り替え
+    DEMOTE_TO_REFERENCE = "DEMOTE_TO_REFERENCE"  # 必須経路から参照資料へ格下げ
+    PROMOTE_PRIORITY = "PROMOTE_PRIORITY"        # 優先度の繰り上げ
+
+
+class MutationTrigger(str, Enum):
+    """ミューテーションの発火要因。デモシナリオごとに異なる要因を実演する。"""
+
+    USER_FRUSTRATION = "user_frustration_signal"    # 「難しすぎる」
+    USER_GOAL_SHIFT = "user_goal_shift"             # 学習目的そのものの変化
+    USER_PACE_REQUEST = "user_pace_request"         # 「実践を早く」
+    DEADLINE_CONSTRAINT = "deadline_constraint"     # 外部の期日
+    EXISTING_EXPERTISE = "existing_expertise"       # 既存知識の検出による剪定
+    SOURCE_UPDATED = "source_updated"               # 知識源の更新（エージェント自律）
+
+
+class CurriculumStatus(str, Enum):
+    DRAFT = "draft"          # 資料投入済み・逆質問中
+    ACTIVE = "active"        # 学習進行中
+    ARCHIVED = "archived"
+
+
+class SourceKind(str, Enum):
+    """取り込む資料の種別。マルチモーダル取り込みの対象。"""
+
+    PDF = "pdf"
+    IMAGE = "image"          # 手書きノートの写真・板書
+    AUDIO = "audio"          # 音声メモ
+    VIDEO = "video"
+    URL = "url"
+    TEXT = "text"
+
+
+# ---------------------------------------------------------------------------
+# ドキュメント本体
+# ---------------------------------------------------------------------------
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class UserProfile(BaseModel):
+    """users/{uid}
+
+    学習persona は「出題の難易度調整」ではなく「カリキュラム構造そのものの剪定」に
+    使う点が本プロジェクトの差別化要素。
+    """
+
+    uid: str
+    display_name: str | None = None
+    learning_persona: LearningPersona = LearningPersona.UNKNOWN
+    frustration_count: int = 0
+    preferred_pace: str | None = None  # 例: "3週間で完了したい"
+    known_domains: list[str] = Field(
+        default_factory=list,
+        description="既に習得済みの分野。該当ノードの剪定（Pruning）判断に使う。",
+    )
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+
+class SourceDocument(BaseModel):
+    """取り込んだ元資料1件のメタデータ。
+
+    checksum は Phase 4 の SOURCE_UPDATED 検知（知識源の更新によるノード自己失効）
+    のために保持する。
+    """
+
+    source_id: str
+    kind: SourceKind
+    uri: str
+    title: str | None = None
+    checksum: str | None = None
+    ingested_at: datetime = Field(default_factory=_utcnow)
+
+
+class Curriculum(BaseModel):
+    """curricula/{cid}"""
+
+    curriculum_id: str
+    owner_uid: str
+    title: str
+    goal: str | None = Field(
+        default=None,
+        description="ユーザーが Socratic 対話で言語化した学習目的。",
+    )
+    source_documents: list[SourceDocument] = Field(default_factory=list)
+    status: CurriculumStatus = CurriculumStatus.DRAFT
+    deadline: datetime | None = Field(
+        default=None,
+        description="外部の期日制約。DEADLINE_CONSTRAINT ミューテーションの根拠。",
+    )
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+
+class CurriculumNode(BaseModel):
+    """curricula/{cid}/nodes/{nid}
+
+    prerequisite_ids がグラフのエッジそのもの。DAG の非巡回性は
+    書き込み時に検証する（Phase 4）。
+    """
+
+    node_id: str
+    title: str
+    type: NodeType
+    status: NodeStatus = NodeStatus.TODO
+    difficulty: Difficulty = Difficulty.MEDIUM
+    prerequisite_ids: list[str] = Field(default_factory=list)
+    estimated_minutes: int | None = None
+    priority: int = Field(
+        default=100,
+        description="小さいほど先。PROMOTE_PRIORITY で書き換わる。",
+    )
+    summary: str | None = None
+    source_refs: list[str] = Field(
+        default_factory=list,
+        description="根拠となる SourceDocument.source_id。SOURCE_UPDATED 時の波及範囲判定に使う。",
+    )
+    location_bound: bool = Field(
+        default=False,
+        description="その場所でしか取得できない情報か（旅行シナリオの優先度判定に使う）。",
+    )
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
+
+
+# ---------------------------------------------------------------------------
+# ミューテーション・パッチ
+# ---------------------------------------------------------------------------
+
+
+class NodeDraft(BaseModel):
+    """ミューテーションで新規生成されるノード（永続化前）。"""
+
+    node_id: str
+    title: str
+    type: NodeType
+    difficulty: Difficulty = Difficulty.MEDIUM
+    prerequisite_ids: list[str] = Field(default_factory=list)
+    estimated_minutes: int | None = None
+    summary: str | None = None
+
+
+class DeprecatedNode(BaseModel):
+    """必須経路から外されるノードの指定。"""
+
+    node_id: str
+    new_status: NodeStatus = NodeStatus.REFERENCE_ONLY
+    prerequisite_ids: list[str] = Field(default_factory=list)
+
+
+class Edge(BaseModel):
+    """`from` は Python の予約語のため from_id とし、別名でJSON側の from に対応させる。"""
+
+    from_id: str = Field(alias="from")
+    to: str
+
+    model_config = {"populate_by_name": True}
+
+
+class MutationPatch(BaseModel):
+    """mutate_graph() が返す構造化パッチ。
+
+    これを JSON Schema としてツール出力に強制することで、
+    「エージェントが自然言語で説明しただけで実際にはグラフが変わっていない」
+    というデモ事故を構造的に防ぐ。
+
+    企画書 4章の JSON 例と1:1で対応する。
+    """
+
+    mutation_type: MutationType
+    trigger: MutationTrigger
+    rationale: str = Field(
+        description="ユーザーに提示する変更理由。1〜2文。",
+    )
+    source_node_id: str | None = None
+    new_nodes: list[NodeDraft] = Field(default_factory=list)
+    deprecated_node: DeprecatedNode | None = None
+    rewired_edges: list[Edge] = Field(default_factory=list)
+    promoted_node_ids: list[str] = Field(default_factory=list)
+    persona_update: LearningPersona | None = None
+
+
+class MutationRecord(BaseModel):
+    """curricula/{cid}/mutations/{mid}
+
+    監査ログ兼、デモでの「巻き戻し」演出の材料。
+    """
+
+    mutation_id: str
+    curriculum_id: str
+    patch: MutationPatch
+    user_utterance: str | None = Field(
+        default=None,
+        description="このミューテーションを引き起こしたユーザー発話。SOURCE_UPDATED の場合は None。",
+    )
+    applied_at: datetime = Field(default_factory=_utcnow)
+
+
+__all__ = [
+    "LearningPersona",
+    "NodeType",
+    "NodeStatus",
+    "Difficulty",
+    "MutationType",
+    "MutationTrigger",
+    "CurriculumStatus",
+    "SourceKind",
+    "UserProfile",
+    "SourceDocument",
+    "Curriculum",
+    "CurriculumNode",
+    "NodeDraft",
+    "DeprecatedNode",
+    "Edge",
+    "MutationPatch",
+    "MutationRecord",
+]

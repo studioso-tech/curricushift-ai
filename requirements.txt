@@ -1,0 +1,12 @@
+# CurricuShift AI — Python 依存関係
+# NOTE(Phase 1): バージョンは Phase 7 の本番検証時に固定（ピン留め）する。
+
+google-adk
+google-cloud-firestore
+google-cloud-aiplatform
+google-genai
+
+fastapi
+uvicorn[standard]
+pydantic>=2
+python-dotenv

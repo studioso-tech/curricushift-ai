@@ -1,0 +1,34 @@
+# 認証情報・環境変数
+.env
+*.json.key
+service-account*.json
+credentials*.json
+*-key.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# デモ用の資料（実データはコミットしない）
+samples/private/
+*.mp3
+*.wav
+*.mp4
+
+# ログ
+*.log
+firebase-debug.log
+
+# OS
+Thumbs.db
+.DS_Store
+
+# エディタ
+.vscode/
+.idea/

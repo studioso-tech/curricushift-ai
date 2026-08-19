@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CurricuShift AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="mark"></span>
+    <div>
+      <h1>CurricuShift<span class="ai">AI</span></h1>
+      <p class="tagline">Living, self-mutating curriculum</p>
+    </div>
+  </div>
+  <div class="topbar-meta">
+    <span id="conn" class="conn conn-off">接続中…</span>
+    <button id="seed" class="btn-ghost" type="button">デモを初期化</button>
+  </div>
+</header>
+
+<main class="layout">
+
+  <section class="canvas-pane">
+    <div class="canvas-head">
+      <div>
+        <h2 id="cur-title">読み込み中…</h2>
+        <p id="cur-goal" class="goal"></p>
+      </div>
+      <div class="counters">
+        <span><b id="count-main">0</b> 学習ノード</span>
+        <span><b id="count-ref">0</b> 参照資料</span>
+        <span><b id="count-min">0</b> 分</span>
+      </div>
+    </div>
+    <div class="canvas-wrap">
+      <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div id="empty" class="empty hidden">
+        <p>カリキュラムがありません。</p>
+        <p class="dim">「デモを初期化」を押してください。</p>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="sw t-concept"></i>直感的理解</span>
+      <span><i class="sw t-theory"></i>理論</span>
+      <span><i class="sw t-hands_on"></i>実践</span>
+      <span><i class="sw t-application"></i>応用</span>
+      <span><i class="sw t-project"></i>統合課題</span>
+      <span><i class="sw t-quiz"></i>確認</span>
+      <span class="sep"></span>
+      <span><i class="sw is-ref"></i>参照資料（必須経路外）</span>
+    </div>
+  </section>
+
+  <aside class="chat-pane">
+    <div class="chat-head">
+      <h2>対話</h2>
+      <p class="dim">発話に応じて左のグラフが組み変わります</p>
+    </div>
+
+    <div id="log" class="log"></div>
+
+    <div class="suggest" id="suggest">
+      <button type="button" data-u="タンパク質変性の理論、35分は重いです。もっと噛み砕いてほしい。">難しすぎる</button>
+      <button type="button" data-u="乳化の話は仕事で毎日扱っているので説明は不要です。">既に知っている</button>
+      <button type="button" data-u="教室の下見が来週に決まりました。それまでに間に合わせたいです。">締切ができた</button>
+      <button type="button" data-u="理論の深掘りはいいので、生徒に説明する練習を早めにやりたいです。">目的が変わった</button>
+    </div>
+
+    <form id="form" class="composer">
+      <textarea id="input" rows="2" placeholder="学習中に感じたことを書いてください（例: この章は難しすぎる）"></textarea>
+      <button id="send" type="submit">送信</button>
+    </form>
+  </aside>
+
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>

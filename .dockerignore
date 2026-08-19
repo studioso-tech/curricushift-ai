@@ -1,0 +1,27 @@
+# ローカル環境固有・機密
+.env
+certs/
+.venv/
+.cache/
+
+# 開発用（イメージには不要）
+scripts/
+samples/
+docs/
+.git/
+.gitignore
+README.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# OS / エディタ
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

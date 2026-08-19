@@ -12,7 +12,7 @@
 
 ## Status
 
-Phase 7（統合テスト・本番検証）進行中。詳細は「開発マスタスケジュール」を参照。
+Phase 8（提出物作成）進行中。詳細は「開発マスタスケジュール」を参照。
 
 | Phase | 内容 | 状態 |
 |---|---|---|
@@ -22,8 +22,8 @@ Phase 7（統合テスト・本番検証）進行中。詳細は「開発マス�
 | 4 | DAGミューテーションエンジン（核心機能） | 完了 |
 | 5 | UI実装（DAG可視化・チャット・リアルタイム同期） | 完了 |
 | 6 | マルチモーダル拡張（Veo） | 完了 |
-| 7 | 統合テスト・本番検証 | 進行中 |
-| 8 | 提出物作成 | 未着手 |
+| 7 | 統合テスト・本番検証 | 完了 |
+| 8 | 提出物作成 | 進行中 |
 | 9 | 最終提出 | 未着手 |
 
 ---
@@ -122,12 +122,44 @@ Copy-Item .env.example .env    # GOOGLE_CLOUD_PROJECT を埋める
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
-`curl http://localhost:8000/healthz` で設定の読み込みを確認できる。
+`curl http://localhost:8000/api/healthz` で設定の読み込みを確認できる。
 
 ### 4. Cloud Run デプロイ
 
 ```powershell
-# TODO(Phase 7): デプロイ手順を確定
+# 初回のみ: Artifact Registry のリポジトリを作る
+gcloud artifacts repositories create curricushift `
+  --repository-format=docker --location=us-central1 --project=<PROJECT_ID>
+
+# 初回のみ: 実行サービスアカウントに権限を付ける
+#   （既定の Compute Engine SA を使う場合）
+$sa = "<PROJECT_NUMBER>-compute@developer.gserviceaccount.com"
+foreach ($role in @("roles/datastore.user","roles/aiplatform.user","roles/storage.objectAdmin")) {
+  gcloud projects add-iam-policy-binding <PROJECT_ID> `
+    --member="serviceAccount:$sa" --role=$role --condition=None
+}
+
+# ビルドとデプロイ
+$img = "us-central1-docker.pkg.dev/<PROJECT_ID>/curricushift/app:v1"
+gcloud builds submit --tag $img --project=<PROJECT_ID>
+
+gcloud run deploy curricushift --image=$img `
+  --region=us-central1 --project=<PROJECT_ID> `
+  --no-allow-unauthenticated `
+  --timeout=3600 --min-instances=0 --max-instances=3 --memory=1Gi --cpu=1 `
+  --set-env-vars="GOOGLE_CLOUD_PROJECT=<PROJECT_ID>,GOOGLE_CLOUD_LOCATION=us-central1,GOOGLE_GENAI_LOCATION=global,GEMINI_MODEL=gemini-3.7-flash,EMBEDDING_MODEL=gemini-embedding-2,GOOGLE_GENAI_USE_VERTEXAI=TRUE,FIRESTORE_DATABASE=(default)"
+```
+
+`--timeout=3600` は SSE を長時間つないだままにするため。既定の 300 秒だと
+リアルタイム購読が5分ごとに切れる。
+
+`--no-allow-unauthenticated` で非公開にしている。認証なしで公開すると、
+`/api/.../chat` が誰でも叩ける状態になり Gemini の課金が無防備になるため。
+動作確認は認証付きのプロキシ経由で行う。
+
+```powershell
+gcloud run services proxy curricushift --region=us-central1 --project=<PROJECT_ID> --port=8081
+# → http://127.0.0.1:8081 でアクセスできる
 ```
 
 ### 開発環境に関する注意
@@ -215,6 +247,20 @@ UI は「生成済みのノードにだけ再生ボタンを出す」ため、�
 
 単価表 `VEO_USD_PER_SECOND` はモデル変更時に必ず更新すること。
 放置すると概算費用が実費と乖離してログが意味を失う。
+
+**Cloud Run では `/healthz` がフロントエンドに横取りされる。**
+`/healthz` へのリクエストはコンテナに一度も到達せず、Google の 404 ページが返る
+（Cloud Run のログにアクセス記録すら残らない）。ローカルでは正常に動くため、
+本番へ出して初めて分かる。ヘルスチェックは `/api/healthz` に置いている。
+
+**Cloud Run の未認証アクセスは 403 ではなく 404。**
+`--no-allow-unauthenticated` のサービスに認証なしでアクセスすると、
+サービスの存在を秘匿するため 404 が返る。デプロイ失敗と見分けが付きにくい。
+
+**ユーザー資格情報では Cloud Run 用の ID トークンを作れない。**
+`gcloud auth print-identity-token --audiences=<URL>` はサービスアカウントでないと
+audience を指定できず、素の ID トークンは audience 不一致で弾かれる（やはり 404）。
+`gcloud run services proxy` を使う。
 
 **enum に「該当なし」を用意する。**
 `MutationType.NO_CHANGE` が無いと、モデルは相槌に対しても「何か変えなければ」と

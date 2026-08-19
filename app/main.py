@@ -57,9 +57,15 @@ app = FastAPI(
 # ---------------------------------------------------------------------------
 
 
-@app.get("/healthz")
+@app.get("/api/healthz")
 def healthz() -> dict:
-    """Cloud Run のヘルスチェック用。設定の読み込み確認も兼ねる。"""
+    """ヘルスチェック。設定の読み込み確認も兼ねる。
+
+    パスが `/healthz` ではなく `/api/healthz` なのは意図的。
+    Cloud Run のフロントエンド（GFE）が `/healthz` を横取りしており、
+    リクエストがコンテナに一度も到達せず Google の 404 ページが返る。
+    ローカルでは正常に動くため、本番へ出して初めて分かる。
+    """
     return {
         "status": "ok",
         "project": settings.project_id or "(unset)",

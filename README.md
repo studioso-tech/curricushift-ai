@@ -12,7 +12,7 @@
 
 ## Status
 
-Phase 8（提出物作成）進行中。詳細は「開発マスタスケジュール」を参照。
+Phase 9（最終提出）進行中。詳細は「開発マスタスケジュール」を参照。
 
 | Phase | 内容 | 状態 |
 |---|---|---|
@@ -23,28 +23,36 @@ Phase 8（提出物作成）進行中。詳細は「開発マスタスケジュ�
 | 5 | UI実装（DAG可視化・チャット・リアルタイム同期） | 完了 |
 | 6 | マルチモーダル拡張（Veo） | 完了 |
 | 7 | 統合テスト・本番検証 | 完了 |
-| 8 | 提出物作成 | 進行中 |
-| 9 | 最終提出 | 未着手 |
+| 8 | 提出物作成（アーキテクチャ図・収録手順・README） | 完了 |
+| 9 | 最終提出（デモ動画撮影・Devpost提出） | 進行中 |
 
 ---
 
 ## Architecture
 
+図版: [`docs/architecture.svg`](docs/architecture.svg)
+
 ```
-[Messy Data Stream] (PDF / 画像 / 音声 / URL)
+[Messy Input] PDF / 手書きノートの写真 / 音声メモ / 記事
          │
          ▼
-[1. Multimodal Synthesis]  ingest_multimodal()      … Gemini 大規模コンテキスト
+[1] ingest_multimodal()        資料「間」の対応関係を抽出（個々の要約は返さない）
          │
          ▼
-[2. Socratic Partner Loop] socratic_probe()         … 前提知識・目的を逆質問
+[2] socratic_probe()           資料上の根拠を必ず持つ逆質問を最大2件
          │
          ▼
-[3. DAG Mutation Engine]   mutate_graph()           … 構造化パッチをFirestoreへ差分コミット
+[3] build_initial_curriculum() 回答を構造に反映した初期DAGを生成
          │
          ▼
-[Firestore Realtime State] ⇄ [Interactive Roadmap UI]
+[4] mutate_graph()             発話のシグナルでグラフ構造そのものを書き換える  ★核心
+         │
+         ▼  形式検査 → 参照検査 → 合成後の閉路・空グラフ検査
+[Firestore] curricula/{cid}/nodes  ──on_snapshot──▶ SSE ──▶ [Roadmap UI]
 ```
+
+UI の再描画は **Firestore の書き込みイベントだけ**が駆動する。チャット応答では一切
+描画しない。したがって画面でノードが動いたこと自体が、状態が書き換わった証拠になる。
 
 ### 技術スタック
 
@@ -79,9 +87,11 @@ Phase 8（提出物作成）進行中。詳細は「開発マスタスケジュ�
 | コレクション | 内容 |
 |---|---|
 | `users/{uid}` | 学習persona、フラストレーション検知回数、希望ペース |
-| `curricula/{cid}` | カリキュラム本体（所有者・元資料・状態） |
-| `curricula/{cid}/nodes/{nid}` | 学習ノード（タイトル・種別・難易度・前提条件・想定時間） |
+| `curricula/{cid}` | カリキュラム本体（所有者・元資料・目的・状態） |
+| `curricula/{cid}/nodes/{nid}` | 学習ノード（タイトル・種別・状態・難易度・前提条件・想定時間・優先度） |
+| `curricula/{cid}/chunks/{id}` | 資料チャンクと埋め込みベクトル（1536次元） |
 | `curricula/{cid}/mutations/{mid}` | ミューテーション履歴（監査ログ・巻き戻し用） |
+| `curricula/{cid}/state/ingest` | 取り込み結果の一時保持（本体スキーマを汚さないため分離） |
 
 ノードをサブコレクションに分離しているのは、UI側がリアルタイムリスナーで**個々のノード変化だけ**を
 購読し、グラフ全体を再取得せずに再描画するため。
@@ -202,6 +212,15 @@ Cloud Run 上では `certs/` が存在しないため自動的に no-op にな�
 `test_phase3.py` は取り込み結果を `.cache/` に保存して再利用する。
 資料を変更したときは `--refresh` を付けて取り込み直す。
 
+デモ収録の状態リセット:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\demo_reset.py          # 空にする（資料投入から撮る）
+.\.venv\Scripts\python.exe scripts\demo_reset.py --seed   # 初期カリキュラムを投入（変異だけ撮る）
+```
+
+収録手順は [`docs/DEMO_RUNBOOK.md`](docs/DEMO_RUNBOOK.md)。
+
 ### 実装上の落とし穴（記録）
 
 **構造化出力で必ず出させたいフィールドに既定値を置かない。**
@@ -281,6 +300,16 @@ audience を指定できず、素の ID トークンは audience 不一致で弾
 
 ---
 
+## Documents
+
+| 文書 | 内容 |
+|---|---|
+| [`docs/PROPOSAL.md`](docs/PROPOSAL.md) | 企画書。審査基準への対応、設計判断、変更理由 |
+| [`docs/DEMO_RUNBOOK.md`](docs/DEMO_RUNBOOK.md) | デモ動画の収録手順（実測秒数入りの台本） |
+| [`docs/architecture.svg`](docs/architecture.svg) | アーキテクチャ図 |
+
+---
+
 ## License
 
-TODO(Phase 8)
+MIT License. 詳細は [`LICENSE`](LICENSE) を参照。

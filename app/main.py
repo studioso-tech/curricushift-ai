@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
+import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -40,7 +42,12 @@ from app.firestore_client import (  # noqa: E402
     save_nodes,
 )
 from app.graph_view import build_view  # noqa: E402
-from app.schemas import Curriculum, CurriculumStatus  # noqa: E402
+from app.schemas import (  # noqa: E402
+    Curriculum,
+    CurriculumStatus,
+    IngestResult,
+    QAPair,
+)
 from app.tools.mutate import mutate_graph  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -194,6 +201,133 @@ def chat(curriculum_id: str, body: ChatRequest) -> dict:
         "node_count_before": result.node_count_before,
         "node_count_after": result.node_count_after,
         "changed_node_ids": result.changed_node_ids,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 資料の取り込みと初期カリキュラム生成
+# ---------------------------------------------------------------------------
+
+
+def _ingest_state_ref(curriculum_id: str):
+    """取り込み結果の一時保存先。カリキュラム本体とは分ける。"""
+    return curriculum_ref(curriculum_id).collection("state").document("ingest")
+
+
+@app.post("/api/curricula/{curriculum_id}/ingest")
+async def ingest(curriculum_id: str, files: list[UploadFile] = File(...)) -> dict:
+    """散らかった資料を一括で受け取り、資料間の構造を抽出して逆質問を返す。
+
+    ここがプロダクトの入口。個々の資料を要約するのではなく、
+    資料「間」の対応関係（語彙が違うために検索では結びつかないもの）を見つけ、
+    それを根拠にした逆質問を返す。
+
+    取り込み結果はこの後の初期カリキュラム生成で使うため、
+    サーバー側に一時保持する（ステートレスを保つため Firestore へ置く）。
+    """
+    from app.tools.ingest import ingest_multimodal
+    from app.tools.socratic import socratic_probe
+
+    if not files:
+        raise HTTPException(status_code=400, detail="資料が1件も送られていません")
+
+    tmpdir = Path(tempfile.mkdtemp(prefix="curricushift_"))
+    paths: list[str] = []
+    try:
+        for upload in files:
+            name = Path(upload.filename or "unnamed").name
+            dest = tmpdir / name
+            dest.write_bytes(await upload.read())
+            paths.append(str(dest))
+
+        result = ingest_multimodal(paths)
+        probe = socratic_probe(result)
+
+        # 取り込み結果を Firestore に置いて、次のリクエストで拾えるようにする。
+        # Cloud Run はリクエストごとに別インスタンスになりうるため、
+        # プロセス内メモリに持たせてはいけない。
+        #
+        # カリキュラム本体ではなく別ドキュメントに置くのは、
+        # ingest_result が大きく、Curriculum のスキーマ外だから。
+        # 本体に混ぜると save_curriculum のたびに巨大な JSON を書き直すことになる。
+        _ingest_state_ref(curriculum_id).set(
+            {
+                "result": result.model_dump(mode="json"),
+                "source_names": [Path(p).name for p in paths],
+            }
+        )
+        save_curriculum(
+            Curriculum(
+                curriculum_id=curriculum_id,
+                owner_uid="demo_user",
+                title="（生成中）",
+                status=CurriculumStatus.DRAFT,
+            )
+        )
+
+        return {
+            "curriculum_id": curriculum_id,
+            "source_count": len(paths),
+            "clusters": len(result.clusters),
+            "cross_references": [
+                {
+                    "relation": x.relation,
+                    "left": {"source": x.left.source_id, "locator": x.left.locator, "quote": x.left.quote},
+                    "right": {"source": x.right.source_id, "locator": x.right.locator, "quote": x.right.quote},
+                    "vocabulary_gap": x.vocabulary_gap,
+                }
+                for x in result.cross_references
+            ],
+            "learner_signals": result.learner_signals,
+            "questions": [
+                {
+                    "id": q.question_id,
+                    "text": q.text,
+                    "options": q.answer_options,
+                    "evidence": [
+                        {"source": e.source_id, "locator": e.locator, "quote": e.quote}
+                        for e in q.evidence
+                    ],
+                }
+                for q in probe.questions
+            ],
+        }
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+class BuildRequest(BaseModel):
+    answers: list[dict]  # [{"question": "...", "answer": "..."}]
+
+
+@app.post("/api/curricula/{curriculum_id}/build")
+def build(curriculum_id: str, body: BuildRequest) -> dict:
+    """逆質問への回答を受けて、初期カリキュラム（DAG）を生成し永続化する。"""
+    from app.tools.plan import build_initial_curriculum, persist_curriculum
+
+    snap = _ingest_state_ref(curriculum_id).get()
+    data = snap.to_dict() if snap.exists else None
+    if not data or "result" not in data:
+        raise HTTPException(
+            status_code=400,
+            detail="先に資料を取り込んでください（/ingest）",
+        )
+
+    ingest_result = IngestResult(**data["result"])
+    qa = [QAPair(question=a.get("question", ""), answer=a.get("answer", "")) for a in body.answers]
+
+    plan = build_initial_curriculum(ingest_result, qa)
+    _, nodes = persist_curriculum(
+        plan, owner_uid="demo_user", curriculum_id=curriculum_id
+    )
+
+    return {
+        "curriculum_id": curriculum_id,
+        "title": plan.title,
+        "goal": plan.goal,
+        "persona": plan.persona.value,
+        "ordering_rationale": plan.ordering_rationale,
+        "node_count": len(nodes),
     }
 
 

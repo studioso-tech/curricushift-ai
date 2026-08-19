@@ -437,6 +437,224 @@ seedBtn.addEventListener('click', async () => {
   }
 });
 
+/* ------------------------------------- 資料投入 → 逆質問 → カリキュラム生成 */
+
+const ob = document.getElementById('onboarding');
+const obTitle = document.getElementById('ob-title');
+const obSub = document.getElementById('ob-sub');
+const drop = document.getElementById('drop');
+const picker = document.getElementById('picker');
+const fileList = document.getElementById('filelist');
+const btnIngest = document.getElementById('ob-ingest');
+const btnBuild = document.getElementById('ob-build');
+const findingsBox = document.getElementById('findings');
+const questionsBox = document.getElementById('questions');
+const loadingMsg = document.getElementById('loading-msg');
+
+let picked = [];
+let askedQuestions = [];
+
+function obStep(name) {
+  for (const id of ['drop', 'loading', 'ask']) {
+    document.getElementById(`ob-step-${id}`).classList.toggle('hidden', id !== name);
+  }
+}
+
+function openOnboarding() {
+  picked = [];
+  askedQuestions = [];
+  fileList.innerHTML = '';
+  findingsBox.innerHTML = '';
+  questionsBox.innerHTML = '';
+  btnIngest.disabled = true;
+  btnBuild.disabled = true;
+  obTitle.textContent = '手元の資料をまとめて渡してください';
+  obSub.textContent = '形式はバラバラで構いません。PDF・手書きノートの写真・音声メモ・記事、何でも一緒に入れてください。';
+  obStep('drop');
+  ob.classList.remove('hidden');
+}
+
+function renderPicked() {
+  fileList.innerHTML = '';
+  for (const f of picked) {
+    const li = document.createElement('li');
+    const kb = Math.max(1, Math.round(f.size / 1024));
+    li.innerHTML = `<span class="fn"></span><span class="fs">${kb} KB</span>`;
+    li.querySelector('.fn').textContent = f.name;
+    fileList.appendChild(li);
+  }
+  btnIngest.disabled = picked.length === 0;
+  btnIngest.textContent = picked.length
+    ? `${picked.length} 件の資料を読み込む`
+    : '資料を読み込む';
+}
+
+picker.addEventListener('change', () => {
+  picked = [...picker.files];
+  renderPicked();
+});
+
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => {
+  e.preventDefault();
+  drop.classList.add('over');
+}));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => {
+  e.preventDefault();
+  drop.classList.remove('over');
+}));
+drop.addEventListener('drop', e => {
+  picked = [...e.dataTransfer.files];
+  renderPicked();
+});
+
+btnIngest.addEventListener('click', async () => {
+  obStep('loading');
+  loadingMsg.textContent = '資料を横断して読み込んでいます…';
+
+  const fd = new FormData();
+  for (const f of picked) fd.append('files', f, f.name);
+
+  try {
+    const res = await fetch(`/api/curricula/${CID}/ingest`, { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) {
+      obStep('drop');
+      alert(data.detail || '読み込みに失敗しました');
+      return;
+    }
+    renderFindings(data);
+    obStep('ask');
+  } catch (err) {
+    obStep('drop');
+    alert(`読み込みに失敗しました: ${err}`);
+  }
+});
+
+/** 資料間で見つかった対応関係と、逆質問を描く。 */
+function renderFindings(data) {
+  obTitle.textContent = `${data.source_count} 件の資料を読みました`;
+  obSub.textContent = '語彙が違うために検索では結びつかない対応関係が見つかりました。';
+
+  findingsBox.innerHTML = '';
+  const gaps = (data.cross_references || []).filter(x => x.vocabulary_gap);
+  for (const x of gaps.slice(0, 3)) {
+    const card = document.createElement('div');
+    card.className = 'finding';
+    card.innerHTML = `
+      <p class="rel"></p>
+      <div class="pair">
+        <div class="side"><span class="src"></span><q></q></div>
+        <span class="link">≒</span>
+        <div class="side"><span class="src"></span><q></q></div>
+      </div>`;
+    card.querySelector('.rel').textContent = x.relation;
+    const sides = card.querySelectorAll('.side');
+    sides[0].querySelector('.src').textContent = `${x.left.source} / ${x.left.locator}`;
+    sides[0].querySelector('q').textContent = x.left.quote;
+    sides[1].querySelector('.src').textContent = `${x.right.source} / ${x.right.locator}`;
+    sides[1].querySelector('q').textContent = x.right.quote;
+    findingsBox.appendChild(card);
+  }
+
+  askedQuestions = data.questions || [];
+  questionsBox.innerHTML = '';
+  askedQuestions.forEach((q, i) => {
+    const box = document.createElement('div');
+    box.className = 'question';
+
+    const h = document.createElement('p');
+    h.className = 'qtext';
+    h.textContent = q.text;
+    box.appendChild(h);
+
+    if (q.evidence && q.evidence.length) {
+      const ev = document.createElement('ul');
+      ev.className = 'evidence';
+      for (const e of q.evidence) {
+        const li = document.createElement('li');
+        li.innerHTML = `<span class="src"></span><q></q>`;
+        li.querySelector('.src').textContent = `${e.source} / ${e.locator}`;
+        li.querySelector('q').textContent = e.quote;
+        ev.appendChild(li);
+      }
+      box.appendChild(ev);
+    }
+
+    const opts = document.createElement('div');
+    opts.className = 'options';
+    for (const o of (q.options || [])) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = o;
+      b.addEventListener('click', () => {
+        opts.querySelectorAll('button').forEach(x => x.classList.remove('sel'));
+        b.classList.add('sel');
+        free.value = '';
+        q.__answer = o;
+        btnBuild.disabled = !askedQuestions.some(x => x.__answer);
+      });
+      opts.appendChild(b);
+    }
+    box.appendChild(opts);
+
+    const free = document.createElement('textarea');
+    free.rows = 2;
+    free.className = 'freetext';
+    free.placeholder = '自分の言葉で答える（任意）';
+    free.addEventListener('input', () => {
+      if (free.value.trim()) {
+        opts.querySelectorAll('button').forEach(x => x.classList.remove('sel'));
+        q.__answer = free.value.trim();
+      } else {
+        delete q.__answer;
+      }
+      btnBuild.disabled = !askedQuestions.some(x => x.__answer);
+    });
+    box.appendChild(free);
+
+    questionsBox.appendChild(box);
+  });
+}
+
+btnBuild.addEventListener('click', async () => {
+  obStep('loading');
+  loadingMsg.textContent = 'あなたの回答に合わせてカリキュラムを組んでいます…';
+
+  const answers = askedQuestions
+    .filter(q => q.__answer)
+    .map(q => ({ question: q.text, answer: q.__answer }));
+
+  try {
+    const res = await fetch(`/api/curricula/${CID}/build`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answers }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      obStep('ask');
+      alert(data.detail || 'カリキュラムの生成に失敗しました');
+      return;
+    }
+    // グラフの描画は SSE が担当する。ここでは閉じるだけ。
+    ob.classList.add('hidden');
+    logBox.innerHTML = '';
+    firstPaint = true;
+    prevSignature = new Map();
+    await refreshVideoState();
+    addMessage('agent', data.ordering_rationale, [
+      { label: `${data.node_count} ノード` },
+      { label: `persona: ${data.persona}` },
+    ]);
+  } catch (err) {
+    obStep('ask');
+    alert(`生成に失敗しました: ${err}`);
+  }
+});
+
+document.getElementById('onboard').addEventListener('click', openOnboarding);
+document.getElementById('ob-close').addEventListener('click', () => ob.classList.add('hidden'));
+
 /* ------------------------------------------------------------- 起動 */
 
 (async function boot() {

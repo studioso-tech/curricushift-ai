@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 800" width="1180" height="800" font-family="'Segoe UI','Noto Sans JP',sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#5b6b78"/>
+    </marker>
+    <marker id="arrowAccent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1c7a52"/>
+    </marker>
+    <style>
+      .lbl   { font-size: 13px; fill: #1b1e1a; font-weight: 600; }
+      .sub   { font-size: 11px; fill: #5c6259; }
+      .mono  { font-size: 10.5px; fill: #5c6259; font-family: 'JetBrains Mono','Consolas',monospace; }
+      .badge { font-size: 10px; fill: #125c3d; font-family: 'JetBrains Mono','Consolas',monospace; font-weight: 600; }
+      .zone  { font-size: 11px; fill: #8a9199; font-family: 'JetBrains Mono','Consolas',monospace; letter-spacing: .08em; }
+      .title { font-size: 20px; fill: #1b1e1a; font-weight: 700; }
+      .note  { font-size: 11.5px; fill: #5c6259; }
+      .flow  { stroke: #5b6b78; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+      .flowA { stroke: #1c7a52; stroke-width: 2; fill: none; marker-end: url(#arrowAccent); }
+      .dash  { stroke-dasharray: 5 4; }
+      .card  { fill: #ffffff; stroke: #e2decf; stroke-width: 1.2; rx: 10; }
+      .zonebox { fill: #faf8f3; stroke: #e8e4d6; stroke-width: 1; rx: 14; }
+      .accentbox { fill: #e4f1e9; stroke: #1c7a52; stroke-width: 1.6; rx: 10; }
+    </style>
+  </defs>
+
+  <rect width="1180" height="800" fill="#ffffff"/>
+
+  <text x="40" y="46" class="title">CurricuShift AI — Architecture</text>
+  <text x="40" y="68" class="note">散らかった知識ストリームを、対話のたびに組み替わる DAG 型カリキュラムへ変換する協調エージェント</text>
+
+  <!-- ================= 入力 ================= -->
+  <rect x="40" y="100" width="200" height="230" class="zonebox"/>
+  <text x="56" y="124" class="zone">MESSY INPUT</text>
+
+  <rect x="56" y="138" width="168" height="40" class="card"/>
+  <text x="70" y="156" class="lbl">講義 PDF・書籍</text>
+  <text x="70" y="171" class="sub">application/pdf</text>
+
+  <rect x="56" y="186" width="168" height="40" class="card"/>
+  <text x="70" y="204" class="lbl">手書きノートの写真</text>
+  <text x="70" y="219" class="sub">image/png, jpeg</text>
+
+  <rect x="56" y="234" width="168" height="40" class="card"/>
+  <text x="70" y="252" class="lbl">音声メモ</text>
+  <text x="70" y="267" class="sub">audio/wav, mp3</text>
+
+  <rect x="56" y="282" width="168" height="34" class="card"/>
+  <text x="70" y="303" class="lbl">Web 記事・テキスト</text>
+
+  <!-- ================= エージェント ================= -->
+  <rect x="300" y="100" width="430" height="430" class="zonebox"/>
+  <text x="316" y="124" class="zone">AGENT — Cloud Run + FastAPI</text>
+  <text x="316" y="140" class="mono">Google ADK / Gemini 3.7 Flash</text>
+
+  <rect x="316" y="156" width="398" height="62" class="card"/>
+  <text x="332" y="177" class="lbl">1. ingest_multimodal()</text>
+  <text x="332" y="194" class="sub">資料を横断して読み、資料「間」の対応関係を抽出</text>
+  <text x="332" y="209" class="sub">個々の要約は返さない。語彙の違う対応を見つけることが役割</text>
+
+  <rect x="316" y="230" width="398" height="62" class="card"/>
+  <text x="332" y="251" class="lbl">2. socratic_probe()</text>
+  <text x="332" y="268" class="sub">資料上の根拠 (evidence) を必ず持つ逆質問を最大2件生成</text>
+  <text x="332" y="283" class="sub">「学習目標を教えてください」型の質問は禁止</text>
+
+  <rect x="316" y="304" width="398" height="62" class="card"/>
+  <text x="332" y="325" class="lbl">3. build_initial_curriculum()</text>
+  <text x="332" y="342" class="sub">回答を構造に反映して初期 DAG を生成</text>
+  <text x="332" y="357" class="sub">教科書順をそのまま返すことを禁止</text>
+
+  <rect x="316" y="378" width="398" height="88" class="accentbox"/>
+  <text x="332" y="399" class="lbl">4. mutate_graph()  — 本システムの核心</text>
+  <text x="332" y="416" class="sub">発話のシグナルを検知し、グラフ構造そのものを書き換える</text>
+  <text x="332" y="433" class="mono">NODE_SPLIT / PREREQ_REWIRE / DEMOTE_TO_REFERENCE</text>
+  <text x="332" y="448" class="mono">PROMOTE_PRIORITY / NO_CHANGE</text>
+  <text x="332" y="461" class="badge">JSON Schema で構造化出力を強制</text>
+
+  <rect x="316" y="478" width="398" height="40" class="card"/>
+  <text x="332" y="496" class="lbl">検証: app/graph.py</text>
+  <text x="332" y="511" class="sub">形式検査 → 参照検査 → 合成後の閉路・空グラフ検査（書き込み前）</text>
+
+  <!-- ================= 状態 ================= -->
+  <rect x="790" y="100" width="350" height="300" class="zonebox"/>
+  <text x="806" y="124" class="zone">STATE — Cloud Firestore</text>
+
+  <rect x="806" y="138" width="318" height="34" class="card"/>
+  <text x="820" y="159" class="mono">users/{uid}</text>
+
+  <rect x="806" y="180" width="318" height="34" class="card"/>
+  <text x="820" y="201" class="mono">curricula/{cid}</text>
+
+  <rect x="806" y="222" width="318" height="46" class="accentbox"/>
+  <text x="820" y="241" class="mono">curricula/{cid}/nodes/{nid}</text>
+  <text x="820" y="258" class="sub">DAG の実体。UI はここを購読する</text>
+
+  <rect x="806" y="276" width="318" height="46" class="card"/>
+  <text x="820" y="295" class="mono">curricula/{cid}/chunks/{id}</text>
+  <text x="820" y="312" class="sub">埋め込み 1536次元・ネイティブ KNN 検索</text>
+
+  <rect x="806" y="330" width="318" height="46" class="card"/>
+  <text x="820" y="349" class="mono">curricula/{cid}/mutations/{id}</text>
+  <text x="820" y="366" class="sub">変異の監査ログ</text>
+
+  <!-- ================= UI ================= -->
+  <rect x="790" y="430" width="350" height="180" class="zonebox"/>
+  <text x="806" y="454" class="zone">UI — Interactive Roadmap</text>
+
+  <rect x="806" y="468" width="318" height="56" class="card"/>
+  <text x="820" y="488" class="lbl">DAG 可視化 + チャット</text>
+  <text x="820" y="505" class="sub">依存関係は縦の層、推奨着手順は番号バッジで表現</text>
+  <text x="820" y="519" class="sub">変異時はノードが移動・分割・降格するアニメーション</text>
+
+  <rect x="806" y="532" width="318" height="62" class="accentbox"/>
+  <text x="820" y="552" class="lbl">再描画のトリガーは Firestore の書き込みのみ</text>
+  <text x="820" y="569" class="sub">チャット応答では一切描画しない。したがって</text>
+  <text x="820" y="584" class="sub">画面が動いたこと自体が、状態が変わった証拠になる</text>
+
+  <!-- ================= 拡張 ================= -->
+  <rect x="300" y="556" width="430" height="120" class="zonebox"/>
+  <text x="316" y="580" class="zone">MULTIMODAL EXTENSION</text>
+
+  <rect x="316" y="594" width="192" height="66" class="card"/>
+  <text x="330" y="614" class="lbl">Veo 3.1 Fast</text>
+  <text x="330" y="631" class="sub">抽象概念ノードの解説</text>
+  <text x="330" y="646" class="sub">アニメーションを自動生成</text>
+
+  <rect x="522" y="594" width="192" height="66" class="card"/>
+  <text x="536" y="614" class="lbl">コスト・ガード</text>
+  <text x="536" y="631" class="sub">取得と生成を分離・キャッシュ</text>
+  <text x="536" y="646" class="sub">秒数上限・COST ログに累計記録</text>
+
+  <!-- ================= 矢印 ================= -->
+  <!-- 入力 → ingest -->
+  <path class="flow" d="M 240 215 L 306 187"/>
+
+  <!-- エージェント内の縦の流れ -->
+  <path class="flow" d="M 515 218 L 515 228"/>
+  <path class="flow" d="M 515 292 L 515 302"/>
+  <path class="flow" d="M 515 366 L 515 376"/>
+  <path class="flow" d="M 515 466 L 515 476"/>
+
+  <!-- 検証 → Firestore nodes -->
+  <path class="flowA" d="M 714 498 C 770 498, 770 260, 800 248"/>
+  <text x="726" y="404" class="badge">差分パッチを書き込み</text>
+
+  <!-- Firestore nodes → UI（リアルタイム購読） -->
+  <path class="flowA" d="M 965 268 L 965 464"/>
+  <text x="975" y="368" class="badge">on_snapshot → SSE</text>
+
+  <!-- UI → agent（発話） -->
+  <path class="flow dash" d="M 806 560 C 750 560, 740 430, 718 422"/>
+  <text x="736" y="540" class="mono">発話</text>
+
+  <!-- Veo → UI -->
+  <path class="flow dash" d="M 714 620 C 760 620, 770 560, 800 550"/>
+
+  <!-- retrieval -->
+  <path class="flow dash" d="M 800 300 C 760 300, 745 220, 718 200"/>
+  <text x="724" y="290" class="mono">ベクトル検索</text>
+
+  <!-- 脚注 -->
+  <text x="40" y="712" class="note">状態はすべて Firestore 側に寄せ、Cloud Run はステートレスに保つ。エージェントの説明文ではなく、ツール呼び出しが必ず状態変化を伴う設計にしている。</text>
+  <text x="40" y="732" class="note">検索は Vertex AI Vector Search ではなく Firestore ネイティブ・ベクトル検索を採用。エンドポイント常時起動による待機課金を避けるため（差し替え可能なインターフェースにしてある）。</text>
+  <text x="40" y="752" class="note">Gemini は要件「3.5 以上」に対し 3.7 Flash を採用。実機で models.list() を照会したところ gemini-3.5-pro は存在せず、3.5 以上は flash 系のみだった。</text>
+  <text x="40" y="778" class="mono">Google All Things Agentic Hackathon — The Collaborative Partner   |   github.com/studioso-tech/curricushift-ai</text>
+</svg>

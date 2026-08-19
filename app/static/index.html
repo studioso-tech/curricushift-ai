@@ -21,9 +21,57 @@
   </div>
   <div class="topbar-meta">
     <span id="conn" class="conn conn-off">接続中…</span>
+    <button id="onboard" class="btn-ghost" type="button">資料から作る</button>
     <button id="seed" class="btn-ghost" type="button">デモを初期化</button>
   </div>
 </header>
+
+<!-- 資料投入 → 逆質問 → カリキュラム生成 -->
+<div id="onboarding" class="onboarding hidden">
+  <div class="ob-box">
+
+    <div class="ob-head">
+      <div>
+        <h2 id="ob-title">手元の資料をまとめて渡してください</h2>
+        <p id="ob-sub">形式はバラバラで構いません。PDF・手書きノートの写真・音声メモ・記事、何でも一緒に入れてください。</p>
+      </div>
+      <button id="ob-close" class="btn-ghost" type="button">閉じる</button>
+    </div>
+
+    <!-- STEP 1: 投入 -->
+    <section id="ob-step-drop" class="ob-step">
+      <label id="drop" class="drop" for="picker">
+        <input id="picker" type="file" multiple hidden>
+        <span class="drop-icon"></span>
+        <span class="drop-main">ここにドロップ、またはクリックして選択</span>
+        <span class="drop-sub">PDF / PNG / JPG / WAV / MP3 / TXT / MD</span>
+      </label>
+      <ul id="filelist" class="filelist"></ul>
+      <div class="ob-actions">
+        <button id="ob-ingest" class="btn-primary" type="button" disabled>資料を読み込む</button>
+      </div>
+    </section>
+
+    <!-- STEP 2: 読み込み中 -->
+    <section id="ob-step-loading" class="ob-step hidden">
+      <div class="loading">
+        <div class="spinner"></div>
+        <p id="loading-msg">資料を横断して読み込んでいます…</p>
+        <p class="dim">個々の資料を要約するのではなく、資料どうしの関係を探しています。</p>
+      </div>
+    </section>
+
+    <!-- STEP 3: 発見と逆質問 -->
+    <section id="ob-step-ask" class="ob-step hidden">
+      <div id="findings" class="findings"></div>
+      <div id="questions" class="questions"></div>
+      <div class="ob-actions">
+        <button id="ob-build" class="btn-primary" type="button" disabled>この方針でカリキュラムを作る</button>
+      </div>
+    </section>
+
+  </div>
+</div>
 
 <main class="layout">
 

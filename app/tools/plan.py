@@ -19,7 +19,7 @@ from google.genai import types
 
 from app import graph
 from app.config import settings
-from app.firestore_client import save_curriculum, save_nodes
+from app.firestore_client import list_nodes, nodes_ref, save_curriculum, save_nodes
 from app.schemas import (
     Curriculum,
     CurriculumNode,
@@ -156,11 +156,18 @@ def persist_curriculum(
     owner_uid: str,
     sources: list[SourceDocument] | None = None,
     curriculum_id: str | None = None,
+    replace: bool = True,
 ) -> tuple[str, list[CurriculumNode]]:
     """初期 DAG を Firestore に永続化する。
 
     ノードの priority はトポロジカル順序で採番する。UI はこの値で
     ノードを並べるため、実行のたびに順序が揺れないことが重要。
+
+    Args:
+        replace: 既存ノードのうち、新しい計画に含まれないものを削除する。
+            既定で True。これを怠ると、同じ curriculum_id で作り直したときに
+            前回のノードが残留してグラフが混ざる（実際に、7ノードのカリキュラムを
+            5ノードで作り直したら12ノードになる事故が起きた）。
 
     Returns:
         (curriculum_id, 書き込んだノード一覧)
@@ -194,6 +201,13 @@ def persist_curriculum(
             status=CurriculumStatus.ACTIVE,
         )
     )
+
+    if replace:
+        keep = {n.node_id for n in nodes}
+        for existing in list_nodes(cid):
+            if existing.node_id not in keep:
+                nodes_ref(cid).document(existing.node_id).delete()
+
     save_nodes(cid, nodes)
     return cid, nodes
 

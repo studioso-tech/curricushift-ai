@@ -12,15 +12,15 @@
 
 ## Status
 
-Phase 1（基盤構築）進行中。詳細は「開発マスタスケジュール」を参照。
+Phase 5（UI実装）進行中。詳細は「開発マスタスケジュール」を参照。
 
 | Phase | 内容 | 状態 |
 |---|---|---|
 | 1 | 基盤構築（GCP設定・スキーマ・エージェント雛形） | 完了 |
 | 2 | マルチモーダル取り込み・検索層 | 完了 |
 | 3 | Socratic対話・初期DAG生成 | 完了 |
-| 4 | DAGミューテーションエンジン（核心機能） | 進行中 |
-| 5 | UI実装 | 未着手 |
+| 4 | DAGミューテーションエンジン（核心機能） | 完了 |
+| 5 | UI実装 | 進行中 |
 | 6 | マルチモーダル拡張（Veo） | 未着手 |
 | 7 | 統合テスト・本番検証 | 未着手 |
 | 8 | 提出物作成 | 未着手 |
@@ -50,11 +50,21 @@ Phase 1（基盤構築）進行中。詳細は「開発マスタスケジュー�
 
 | レイヤー | 採用技術 | 役割 |
 |---|---|---|
-| Agent Core | Gemini 3.5 | 資料の大規模コンテキスト処理、対話、グラフ構造のJSON出力 |
+| Agent Core | Gemini 3.7 Flash | 資料の大規模コンテキスト処理、対話、グラフ構造のJSON出力 |
 | Agent Framework | Google ADK (Agent Development Kit) | 対話ループ制御、ツール呼び出し、状態管理 |
 | Backend | Cloud Run + FastAPI | ステートレスなエージェントAPI実行環境 |
 | State Store | Cloud Firestore | DAG構造・ノード完了状態・ユーザープロファイルのリアルタイム同期 |
-| Retrieval | Vertex AI Vector Search | 資料チャンクからの補足資料ピンポイント抽出 |
+| Retrieval | Firestore ネイティブ・ベクトル検索 + gemini-embedding-2 | 資料チャンクからの補足資料ピンポイント抽出 |
+
+ハッカソン要件は「Gemini 3.5 以上」。`models.list()` で実機確認したところ
+`gemini-3.5-pro` は存在せず、3.5 以上は flash 系のみだったため、最新の
+`gemini-3.7-flash` を採用している。
+
+検索は当初 Vertex AI Vector Search を予定していたが、インデックス・エンドポイントの
+常時起動により待機中も課金が発生する。ハッカソン期間中ずっと立てておくとクレジットを
+圧迫し、デモ本番前に枯渇するリスクがあるため、待機コストがゼロの Firestore
+ネイティブ・ベクトル検索を採用した。`app/retrieval.py` の `search()` は
+バックエンドに依存しないため、必要なら差し替えられる。
 
 **設計上の中核**: カリキュラムを文字列やMarkdownではなく、状態を持つDAGとしてFirestoreに永続化し、
 対話ターンごとに**差分パッチ**として部分更新する。ミューテーションはJSON Schemaで構造化出力を
@@ -152,6 +162,7 @@ Cloud Run 上では `certs/` が存在しないため自動的に no-op にな�
 .\.venv\Scripts\python.exe scripts\test_ingest.py        # Phase 2: 資料間の対応関係の検出
 .\.venv\Scripts\python.exe scripts\test_retrieval.py     # Phase 2: 語彙が違っても引き当てられるか
 .\.venv\Scripts\python.exe scripts\test_phase3.py        # Phase 3: 逆質問→初期DAG→永続化のE2E
+.\.venv\Scripts\python.exe scripts\test_phase4.py        # Phase 4: 4シナリオの変異トリガー
 ```
 
 `test_phase3.py` は取り込み結果を `.cache/` に保存して再利用する。
@@ -169,6 +180,17 @@ Pydantic で `Field(default_factory=list)` を付けると、生成される JSO
 **空のグラフは検証を素通りする。**
 空集合は数学的には非巡回なので、閉路検出だけではノード0件のグラフを弾けない。
 `app/graph.py` の `find_issues` は空グラフを明示的にエラーとして扱う。
+
+**パッチ単体の検証では不十分。合成後のグラフを検証する。**
+パッチに含まれる node_id が全て実在していても、既存グラフと合成した結果に
+閉路が生まれることがある（例: 既に A→B→C がある状態で C→A の辺を足す）。
+`mutate_graph` は必ず適用後の全ノードに対して `find_issues` を通す。
+
+**enum に「該当なし」を用意する。**
+`MutationType.NO_CHANGE` が無いと、モデルは相槌に対しても「何か変えなければ」と
+考えて不要なミューテーションを捏造する。同様に `MutationTrigger.NONE` が無いと、
+変更していないのに実在するトリガー名（「ペース変更要求」等）が履歴に記録され、
+監査ログに事実と異なる記述が残る。
 
 ## Demo Scenarios
 

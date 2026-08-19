@@ -82,6 +82,12 @@ class MutationType(str, Enum):
     DEMOTE_TO_REFERENCE = "DEMOTE_TO_REFERENCE"  # 必須経路から参照資料へ格下げ
     PROMOTE_PRIORITY = "PROMOTE_PRIORITY"        # 優先度の繰り上げ
 
+    # 構造を変える必要がない場合。
+    # これを用意しないと、モデルは「何か変えなければ」と考えて
+    # 不要なミューテーションを捏造する。相槌や質問に対して
+    # グラフが暴れるのを防ぐための逃げ道。
+    NO_CHANGE = "NO_CHANGE"
+
 
 class MutationTrigger(str, Enum):
     """ミューテーションの発火要因。デモシナリオごとに異なる要因を実演する。"""
@@ -92,6 +98,10 @@ class MutationTrigger(str, Enum):
     DEADLINE_CONSTRAINT = "deadline_constraint"     # 外部の期日
     EXISTING_EXPERTISE = "existing_expertise"       # 既存知識の検出による剪定
     SOURCE_UPDATED = "source_updated"               # 知識源の更新（エージェント自律）
+
+    # 変更が不要だった場合。これを用意しないと、NO_CHANGE のときにモデルが
+    # 実在しないトリガー（例:「ペース変更要求」）を選んで履歴に嘘が残る。
+    NONE = "none"
 
 
 class CurriculumStatus(str, Enum):
@@ -322,14 +332,42 @@ class MutationPatch(BaseModel):
     mutation_type: MutationType
     trigger: MutationTrigger
     rationale: str = Field(
-        description="ユーザーに提示する変更理由。1〜2文。",
+        description="学習者に提示する変更理由。1〜2文。何をどう変えたかを具体的に。",
     )
+
+    # 以下のリストは既定値を与えず必須にする。
+    # Phase 3 で、default_factory を付けたフィールドをモデルが丸ごと省略し、
+    # 中身の無い成果物が返る事故が起きた。必須にしてもモデルは空配列を返せるので、
+    # 「該当なし」の表現力は失われない。
+    new_nodes: list[NodeDraft] = Field(
+        description="NODE_SPLIT で新設するノード。該当しない場合は空配列。",
+    )
+    rewired_edges: list[Edge] = Field(
+        description="適用後に存在すべき依存辺。from が to の前提になる。該当しなければ空配列。",
+    )
+    promoted_node_ids: list[str] = Field(
+        description="PROMOTE_PRIORITY で先頭へ繰り上げるノード。該当しなければ空配列。",
+    )
+
     source_node_id: str | None = None
-    new_nodes: list[NodeDraft] = Field(default_factory=list)
     deprecated_node: DeprecatedNode | None = None
-    rewired_edges: list[Edge] = Field(default_factory=list)
-    promoted_node_ids: list[str] = Field(default_factory=list)
     persona_update: LearningPersona | None = None
+
+
+class MutationResult(BaseModel):
+    """mutate_graph の返り値。
+
+    mutated が False のとき、Firestore は一切変更されていない。
+    エージェントが「変更しました」と述べたのに mutated が False であれば、
+    それは事実と異なる報告であり、UI 側はこの値だけを描画トリガーにする。
+    """
+
+    mutated: bool
+    patch: MutationPatch
+    message: str = Field(description="学習者に見せる短い説明。")
+    node_count_before: int
+    node_count_after: int
+    changed_node_ids: list[str] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -443,7 +481,12 @@ __all__ = [
     "DeprecatedNode",
     "Edge",
     "MutationPatch",
+    "MutationResult",
     "MutationRecord",
+    "SocraticQuestion",
+    "ProbeResult",
+    "QAPair",
+    "InitialCurriculumPlan",
     "Evidence",
     "TopicCluster",
     "CrossReference",

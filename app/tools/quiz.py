@@ -166,8 +166,9 @@ def grade(question: QuizQuestion, answer: str, lang: str = i18n.DEFAULT) -> Grad
         "lang_name": _LANG_NAME.get(i18n.normalize(lang), "Japanese"),
     }
 
-    used = gemma.backend()
-    raw = gemma.generate(prompt, temperature=0.0, json_mode=True)
+    # 実際に応答したバックエンドを受け取る。呼び出し前の backend() を
+    # 記録すると、フォールバックが起きたときに画面へ嘘が出る。
+    raw, used = gemma.generate_with_backend(prompt, temperature=0.0, json_mode=True)
 
     data = _loads(raw)
     if data is None:

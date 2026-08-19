@@ -751,9 +751,9 @@ function drawLines(parent, lines, cls, x, y, lineHeight) {
     span.setAttribute('x', x);
     span.setAttribute('y', y + i * lineHeight);
     span.textContent = line;
-    t.appendChild(span);
+    textEl.appendChild(span);
   });
-  return t;
+  return textEl;
 }
 
 function layout(view) {
@@ -819,6 +819,7 @@ function render(view) {
   const mainNodes = view.nodes.filter(n => !n.is_reference);
   const refNodes = view.nodes.filter(n => n.is_reference);
   counters.classList.toggle('hidden', !hasNodes);
+  briefBtn.classList.toggle('hidden', !hasNodes);
   document.getElementById('count-main').textContent = mainNodes.length;
   document.getElementById('count-ref').textContent = refNodes.length;
   document.getElementById('ref-counter').classList.toggle('hidden', refNodes.length === 0);
@@ -902,11 +903,12 @@ function render(view) {
     if (hasBadge) {
       const cx = NODE_W - 21, cy = 21;
       el('circle', { class: 'order-badge' + (n.order === 1 ? ' is-next' : ''), cx, cy, r: 12 }, g);
-      const t = el('text', {
+      // 変数名を t にしない。翻訳関数 t() を覆い隠してしまう。
+      const badge = el('text', {
         class: 'order-num' + (n.order === 1 ? ' is-next' : ''),
         x: cx, y: cy + 4, 'text-anchor': 'middle',
       }, g);
-      t.textContent = n.order;
+      badge.textContent = n.order;
     }
 
     const titleW = NODE_W - PAD_X * 2 - (hasBadge ? BADGE_W : 0);
@@ -1068,15 +1070,288 @@ function openDetail(node, byId) {
     }
     body.appendChild(ul);
 
+    // 第3層（知識層）の出口。このノードが一般論ではなく
+    // 「あなたの資料のここに書いてあること」だと示す。
+    const evLabel = document.createElement('p');
+    evLabel.className = 'ov-label';
+    evLabel.textContent = t('evidence.label');
+    body.appendChild(evLabel);
+
+    const evBox = document.createElement('div');
+    evBox.className = 'ov-evidence';
+    evBox.innerHTML = `<p class="ov-dim"></p>`;
+    evBox.querySelector('.ov-dim').textContent = t('evidence.loading');
+    body.appendChild(evBox);
+    loadEvidence(node.id, evBox);
+
+    const actions = document.createElement('div');
+    actions.className = 'ov-actions';
+
+    const quizBtn = document.createElement('button');
+    quizBtn.className = 'btn-primary';
+    quizBtn.type = 'button';
+    quizBtn.textContent = t('quiz.open');
+    quizBtn.addEventListener('click', () => { close(); openQuiz(node); });
+    actions.appendChild(quizBtn);
+
     if (videoState[node.id] && videoState[node.id].available) {
       const v = document.createElement('button');
-      v.className = 'btn-primary';
+      v.className = 'btn-ghost';
       v.type = 'button';
       v.textContent = t('detail.watchVideo');
       v.addEventListener('click', () => { close(); openVideo(node); });
-      body.appendChild(v);
+      actions.appendChild(v);
     }
 
+    body.appendChild(actions);
+    box.appendChild(body);
+  });
+}
+
+/** ノードの根拠を引き当てて描く。失敗しても詳細画面は壊さない。 */
+async function loadEvidence(nodeId, box) {
+  try {
+    const res = await fetch(
+      `/api/curricula/${CID}/nodes/${encodeURIComponent(nodeId)}/evidence`);
+    const data = await res.json();
+    const hits = (data.hits || []);
+    box.innerHTML = '';
+    if (!hits.length) {
+      const p = document.createElement('p');
+      p.className = 'ov-dim';
+      p.textContent = t('evidence.none');
+      box.appendChild(p);
+      return;
+    }
+    for (const h of hits) {
+      const item = document.createElement('div');
+      item.className = 'ev-item';
+      item.innerHTML = `<span class="src"></span><q></q>`;
+      item.querySelector('.src').textContent = `${h.source} / ${h.locator}`;
+      item.querySelector('q').textContent = h.text;
+      box.appendChild(item);
+    }
+  } catch (_) {
+    box.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = 'ov-dim';
+    p.textContent = t('evidence.none');
+    box.appendChild(p);
+  }
+}
+
+/* --------------------------------------------------- 理解度チェック（Gemma） */
+
+async function openQuiz(node) {
+  overlay((box, close) => {
+    const head = document.createElement('div');
+    head.className = 'ov-head';
+    head.innerHTML = `<div><h3></h3><p class="ov-meta"></p></div>`;
+    head.querySelector('h3').textContent = t('quiz.title');
+    head.querySelector('.ov-meta').textContent = node.title;
+
+    const btn = document.createElement('button');
+    btn.className = 'btn-ghost';
+    btn.type = 'button';
+    btn.textContent = t('detail.close');
+    btn.addEventListener('click', close);
+    head.appendChild(btn);
+    box.appendChild(head);
+
+    const body = document.createElement('div');
+    body.className = 'ov-body quiz-body';
+    body.innerHTML = `<p class="ov-dim"></p>`;
+    body.querySelector('.ov-dim').textContent = t('quiz.loading');
+    box.appendChild(body);
+
+    fetchQuiz(node, body);
+  });
+}
+
+async function fetchQuiz(node, body) {
+  let data;
+  try {
+    const res = await fetch(
+      `/api/curricula/${CID}/nodes/${encodeURIComponent(node.id)}/quiz?lang=${currentLang()}`);
+    data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'failed');
+  } catch (_) {
+    body.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = 'ov-dim';
+    p.textContent = t('quiz.failed');
+    body.appendChild(p);
+    return;
+  }
+
+  body.innerHTML = '';
+  (data.questions || []).forEach((q, i) => {
+    const item = document.createElement('div');
+    item.className = 'quiz-q';
+
+    const label = document.createElement('p');
+    label.className = 'quiz-qtext';
+    label.textContent = `${i + 1}. ${q.text}`;
+    item.appendChild(label);
+
+    const ta = document.createElement('textarea');
+    ta.rows = 3;
+    ta.className = 'quiz-answer';
+    ta.placeholder = t('quiz.placeholder');
+    item.appendChild(ta);
+
+    const row = document.createElement('div');
+    row.className = 'quiz-row';
+    const grade = document.createElement('button');
+    grade.type = 'button';
+    grade.className = 'btn-primary';
+    grade.textContent = t('quiz.grade');
+    row.appendChild(grade);
+    const status = document.createElement('span');
+    status.className = 'quiz-status';
+    row.appendChild(status);
+    item.appendChild(row);
+
+    const result = document.createElement('div');
+    result.className = 'quiz-result hidden';
+    item.appendChild(result);
+
+    grade.addEventListener('click', async () => {
+      grade.disabled = true;
+      ta.disabled = true;
+      status.textContent = t('quiz.grading');
+      try {
+        const res = await fetch(
+          `/api/curricula/${CID}/nodes/${encodeURIComponent(node.id)}/grade`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              question_text: q.text, answer: ta.value, lang: currentLang(),
+            }),
+          });
+        const r = await res.json();
+        status.textContent = '';
+        renderGrade(result, r);
+      } catch (err) {
+        status.textContent = String(err);
+      } finally {
+        grade.disabled = false;
+        ta.disabled = false;
+      }
+    });
+
+    body.appendChild(item);
+  });
+}
+
+function renderGrade(box, r) {
+  box.innerHTML = '';
+  box.classList.remove('hidden');
+  box.classList.toggle('is-correct', !!r.correct);
+
+  const verdict = document.createElement('p');
+  verdict.className = 'quiz-verdict';
+  verdict.textContent = r.correct ? t('quiz.correct') : t('quiz.partial');
+  box.appendChild(verdict);
+
+  if (r.feedback) {
+    const fb = document.createElement('p');
+    fb.className = 'quiz-feedback';
+    fb.textContent = r.feedback;
+    box.appendChild(fb);
+  }
+
+  for (const [key, list, cls] of [
+    ['quiz.covered', r.covered || [], 'ok'],
+    ['quiz.missing', r.missing || [], 'ng'],
+  ]) {
+    if (!list.length) continue;
+    const label = document.createElement('p');
+    label.className = 'quiz-plabel';
+    label.textContent = t(key);
+    box.appendChild(label);
+    const ul = document.createElement('ul');
+    ul.className = `quiz-points ${cls}`;
+    for (const p of list) {
+      const li = document.createElement('li');
+      li.textContent = p;
+      ul.appendChild(li);
+    }
+    box.appendChild(ul);
+  }
+
+  if (r.graded_by) {
+    const by = document.createElement('p');
+    by.className = 'quiz-by';
+    by.textContent = t('quiz.gradedBy', { by: r.graded_by });
+    box.appendChild(by);
+  }
+}
+
+/* ------------------------------------------- 音声ブリーフィング（Cloud TTS） */
+
+const briefBtn = document.getElementById('briefing');
+
+briefBtn.addEventListener('click', async () => {
+  const label = briefBtn.querySelector('span');
+  const original = label.textContent;
+  briefBtn.disabled = true;
+
+  try {
+    // 動画と同じく、既定では生成しない。キャッシュがあればそれを再生し、
+    // 無ければこの明示操作でだけ生成する。押した瞬間に課金が走らないよう
+    // 段階を分けている。
+    let res = await fetch(`/api/curricula/${CID}/briefing?lang=${currentLang()}`);
+    if (res.status === 404) {
+      label.textContent = t('brief.generating');
+      res = await fetch(
+        `/api/curricula/${CID}/briefing?lang=${currentLang()}&generate=true`);
+    }
+    if (!res.ok) throw new Error('failed');
+
+    const status = await (await fetch(
+      `/api/curricula/${CID}/briefing/status?lang=${currentLang()}`)).json();
+    openBriefing(status.script || '');
+  } catch (_) {
+    addMsg('agent', { text: t('brief.failed') });
+  } finally {
+    label.textContent = original;
+    briefBtn.disabled = false;
+  }
+});
+
+function openBriefing(script) {
+  overlay((box, close) => {
+    const head = document.createElement('div');
+    head.className = 'ov-head';
+    head.innerHTML = `<div><h3></h3><p class="ov-meta"></p></div>`;
+    head.querySelector('h3').textContent = t('brief.title');
+    head.querySelector('.ov-meta').textContent = t('brief.caption');
+
+    const btn = document.createElement('button');
+    btn.className = 'btn-ghost';
+    btn.type = 'button';
+    btn.textContent = t('detail.close');
+    btn.addEventListener('click', close);
+    head.appendChild(btn);
+    box.appendChild(head);
+
+    const body = document.createElement('div');
+    body.className = 'ov-body';
+
+    const audio = document.createElement('audio');
+    audio.src = `/api/curricula/${CID}/briefing?lang=${currentLang()}`;
+    audio.controls = true;
+    audio.autoplay = true;
+    audio.style.width = '100%';
+    body.appendChild(audio);
+
+    if (script) {
+      const p = document.createElement('p');
+      p.className = 'brief-script';
+      p.textContent = script;
+      body.appendChild(p);
+    }
     box.appendChild(body);
   });
 }

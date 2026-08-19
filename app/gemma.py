@@ -177,23 +177,33 @@ def warmup() -> None:
         logger.warning("Ollama のウォームアップに失敗: %s", exc)
 
 
-def generate(prompt: str, *, temperature: float = 0.1, json_mode: bool = False) -> str:
-    """Gemma に短い判定を投げる。
+def generate_with_backend(
+    prompt: str, *, temperature: float = 0.1, json_mode: bool = False
+) -> tuple[str, str]:
+    """Gemma に短い判定を投げ、(応答, 実際に応答したバックエンド) を返す。
 
     Ollama（ローカル） → Vertex AI MaaS → Gemini の順に落ちる。
-    どこで通っても同じ文字列が返るので、呼び出し側は意識しない。
+
+    「実際に応答した方」を返すのが要点。呼び出し前に backend() を読んで
+    それを記録すると、フォールバックが起きたときに画面へ嘘が出る
+    （ローカルが落ちて Vertex が答えたのに「ollama で採点」と表示される）。
     """
     if backend() == "ollama":
         try:
-            return _generate_ollama(prompt, temperature=temperature, json_mode=json_mode)
+            return _generate_ollama(prompt, temperature=temperature, json_mode=json_mode), "ollama"
         except Exception as exc:
             logger.warning("Ollama 呼び出しに失敗、Vertex へ切り替えます: %s", exc)
 
     try:
-        return _generate_vertex(prompt, temperature=temperature, json_mode=json_mode)
+        return _generate_vertex(prompt, temperature=temperature, json_mode=json_mode), "vertex-gemma"
     except Exception as exc:
         logger.warning("Gemma MaaS に到達できず、Gemini へ切り替えます: %s", exc)
-        return _generate_gemini(prompt, temperature=temperature, json_mode=json_mode)
+        return _generate_gemini(prompt, temperature=temperature, json_mode=json_mode), "gemini"
+
+
+def generate(prompt: str, *, temperature: float = 0.1, json_mode: bool = False) -> str:
+    """バックエンド名が要らない場合の入口。"""
+    return generate_with_backend(prompt, temperature=temperature, json_mode=json_mode)[0]
 
 
 __all__ = [

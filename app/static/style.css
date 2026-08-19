@@ -125,9 +125,10 @@ body {
 
 .stage-head {
   flex: 0 0 auto;
-  display: flex; align-items: flex-start; justify-content: space-between;
-  gap: 20px; padding: 16px 22px 10px;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; padding: 16px 22px 10px;
 }
+.stage-title { min-width: 0; flex: 1 1 auto; }
 .stage-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
 .goal { margin: 3px 0 0; font-size: 12px; color: var(--text-dim); max-width: 64ch; }
 
@@ -503,6 +504,79 @@ body {
 }
 .ov-prereqs li.none { color: var(--text-faint); }
 .overlay-box video { display: block; width: 100%; background: #000; }
+.ov-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+
+/* ノードの根拠（第3層の出口） */
+.ov-evidence { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.ov-dim { margin: 0; font-size: 12px; color: var(--text-faint); }
+.ev-item {
+  padding: 8px 11px; border-left: 2px solid var(--accent-dim);
+  background: var(--bg-2); border-radius: 0 8px 8px 0;
+}
+.ev-item .src {
+  display: block; font-size: 9.5px; color: var(--accent);
+  font-family: "JetBrains Mono", monospace; margin-bottom: 2px;
+}
+.ev-item q { font-size: 12px; color: var(--text-dim); font-style: normal; }
+
+/* 理解度チェック */
+.quiz-body { gap: 20px; }
+.quiz-q {
+  width: 100%; display: flex; flex-direction: column; gap: 8px;
+  padding-bottom: 18px; border-bottom: 1px solid var(--line-soft);
+}
+.quiz-q:last-child { border-bottom: none; padding-bottom: 0; }
+.quiz-qtext { margin: 0; font-size: 13.5px; font-weight: 500; }
+.quiz-answer {
+  width: 100%; font: inherit; font-size: 13px; line-height: 1.6;
+  color: var(--text); background: var(--bg-2);
+  border: 1px solid var(--line); border-radius: 9px;
+  padding: 9px 11px; resize: vertical;
+}
+.quiz-answer:focus { outline: none; border-color: var(--accent-dim); }
+.quiz-answer:disabled { opacity: .6; }
+.quiz-row { display: flex; align-items: center; gap: 10px; }
+.quiz-status { font-size: 11.5px; color: var(--text-dim); }
+
+.quiz-result {
+  width: 100%; padding: 12px 14px; border-radius: 10px;
+  background: var(--bg-2); border: 1px solid var(--line);
+  border-left: 3px solid var(--text-faint);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.quiz-result.is-correct { border-left-color: var(--accent); background: var(--accent-soft); }
+.quiz-verdict { margin: 0; font-size: 13px; font-weight: 700; }
+.quiz-result.is-correct .quiz-verdict { color: var(--accent); }
+.quiz-feedback { margin: 0; font-size: 12.5px; color: var(--text); }
+.quiz-plabel {
+  margin: 4px 0 0; font-size: 10px; color: var(--text-faint);
+  font-family: "JetBrains Mono", monospace; letter-spacing: .05em;
+}
+.quiz-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.quiz-points li { font-size: 12px; padding-left: 16px; position: relative; color: var(--text-dim); }
+.quiz-points li::before { position: absolute; left: 0; font-family: "JetBrains Mono", monospace; }
+.quiz-points.ok li::before { content: "✓"; color: var(--accent); }
+.quiz-points.ng li::before { content: "·"; color: var(--text-faint); }
+.quiz-by {
+  margin: 4px 0 0; font-size: 10px; color: var(--text-faint);
+  font-family: "JetBrains Mono", monospace;
+}
+
+/* 音声ブリーフィング */
+.brief-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  font: inherit; font-size: 12px;
+  color: var(--accent); background: var(--accent-soft);
+  border: 1px solid var(--accent-dim); border-radius: 999px;
+  padding: 6px 14px; cursor: pointer; white-space: nowrap;
+}
+.brief-btn:hover { background: rgba(79, 211, 148, .22); }
+.brief-btn:disabled { opacity: .55; cursor: default; }
+.overlay-box audio { display: block; }
+.brief-script {
+  margin: 0; font-size: 12.5px; color: var(--text-dim);
+  line-height: 1.9; white-space: pre-wrap;
+}
 .ov-foot {
   margin: 0; padding: 9px 18px 14px;
   font-size: 10.5px; color: var(--text-faint); font-family: "JetBrains Mono", monospace;

@@ -16,10 +16,10 @@ Phase 1（基盤構築）進行中。詳細は「開発マスタスケジュー�
 
 | Phase | 内容 | 状態 |
 |---|---|---|
-| 1 | 基盤構築（GCP設定・スキーマ・エージェント雛形） | 進行中 |
-| 2 | マルチモーダル取り込み | 未着手 |
-| 3 | Socratic対話・初期DAG生成 | 未着手 |
-| 4 | DAGミューテーションエンジン（核心機能） | 未着手 |
+| 1 | 基盤構築（GCP設定・スキーマ・エージェント雛形） | 完了 |
+| 2 | マルチモーダル取り込み・検索層 | 完了 |
+| 3 | Socratic対話・初期DAG生成 | 完了 |
+| 4 | DAGミューテーションエンジン（核心機能） | 進行中 |
 | 5 | UI実装 | 未着手 |
 | 6 | マルチモーダル拡張（Veo） | 未着手 |
 | 7 | 統合テスト・本番検証 | 未着手 |
@@ -140,6 +140,35 @@ Cloud Run 上では `certs/` が存在しないため自動的に no-op にな�
 | `FIRESTORE_DATABASE` | Firestoreデータベース名（既定: `(default)`） |
 
 ---
+
+## Tests
+
+各フェーズの合格判定は実インフラ・実資料に対して走らせる（モックを使わない）。
+
+```powershell
+.\.venv\Scripts\python.exe scripts\make_fixtures.py      # テスト資料の生成
+.\.venv\Scripts\python.exe scripts\make_audio_memo.py    # 音声メモの生成（Gemini TTS）
+
+.\.venv\Scripts\python.exe scripts\test_ingest.py        # Phase 2: 資料間の対応関係の検出
+.\.venv\Scripts\python.exe scripts\test_retrieval.py     # Phase 2: 語彙が違っても引き当てられるか
+.\.venv\Scripts\python.exe scripts\test_phase3.py        # Phase 3: 逆質問→初期DAG→永続化のE2E
+```
+
+`test_phase3.py` は取り込み結果を `.cache/` に保存して再利用する。
+資料を変更したときは `--refresh` を付けて取り込み直す。
+
+### 実装上の落とし穴（記録）
+
+**構造化出力で必ず出させたいフィールドに既定値を置かない。**
+Pydantic で `Field(default_factory=list)` を付けると、生成される JSON Schema 上で
+そのフィールドが optional になる。するとモデルは最も生成コストの高いフィールドを
+丸ごと省略してくることがある。実際に `InitialCurriculumPlan.nodes` で発生し、
+`finish_reason=STOP` のまま `nodes` キー自体が無いレスポンスが返って、
+タイトルと根拠だけでノードが0件のカリキュラムが生成された。
+
+**空のグラフは検証を素通りする。**
+空集合は数学的には非巡回なので、閉路検出だけではノード0件のグラフを弾けない。
+`app/graph.py` の `find_issues` は空グラフを明示的にエラーとして扱う。
 
 ## Demo Scenarios
 

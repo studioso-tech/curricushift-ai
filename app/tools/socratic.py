@@ -1,33 +1,107 @@
-"""ツール2: ソクラテス式の逆質問生成。
-
-Phase 3 で実装。
+"""ツール2: ソクラテス式の逆質問生成（Phase 3）。
 
 設計方針:
-    一般的な「学習目標を教えてください」ではなく、ingest_multimodal が見つけた
-    具体的な事実を根拠にした質問を生成する。ここが「受動的なRAGチャットボット」
-    との分岐点になる。
+    「あなたの学習目標を教えてください」は逆質問ではない。それは入力欄の言い換えであり、
+    エージェントが資料を読んだ証拠が何もない。
+
+    ここで生成すべきは「あなたの資料のこの箇所とこの箇所は、語彙は違うが同じ現象を
+    指している。どちらの方向で進めたいか」という、資料を読んだ者にしか作れない問い。
+    そのため質問には必ず evidence（資料上の具体的な箇所）を持たせる。
+
+    質問は最大2件。3件以上並べると学習者は答える前に離脱する。
+    「最も構造を左右する問い」だけを選ばせる。
 """
 
 from __future__ import annotations
 
+from functools import lru_cache
 
-def socratic_probe(
-    curriculum_id: str,
-    topic_clusters: dict,
-    chat_history: list[str],
-) -> dict:
-    """前提知識・目的を引き出す逆質問を1〜2個生成する。
+from google import genai
+from google.genai import types
+
+from app.config import settings
+from app.schemas import IngestResult, ProbeResult
+
+MAX_QUESTIONS = 2
+
+
+PROMPT = """\
+あなたは学習カリキュラム設計の専門家です。
+学習者の手持ち資料を横断的に読み終えたところで、これから設計に入ります。
+
+設計を始める前に、学習者へ投げる**逆質問**を作ってください。
+
+## 絶対に避けること
+
+「学習目標を教えてください」「どこから始めたいですか」のような、
+資料を読んでいなくても書ける質問。これは入力欄の言い換えにすぎず、
+学習者に「こいつは自分の資料を読んでいない」と伝わります。
+
+## 作るべき質問
+
+資料を読んだ者にしか作れない質問です。以下のいずれかの形を取ります。
+
+1. 資料間で見つかった対応関係を示し、どちらの方向で進めたいかを訊く
+   例:「あなたのメモの『(具体的な記述)』と、書籍の『(専門用語)』は同じ現象を
+       指しています。感覚を裏付ける方向と、体系的に学ぶ方向のどちらを優先しますか」
+
+2. 学習者が繰り返しつまずいている箇所を指摘し、その原因の切り分けを訊く
+
+3. 資料から推測した学習者の状態を確認する
+   例:「資料を見る限り〜のように見えますが、合っていますか」
+
+## 制約
+
+- 質問は最大 %(max)d 件。最も構造を左右する問いだけに絞ってください。
+- 各質問には evidence を必ず付けてください。空にしないでください。
+- evidence の quote は資料に実在する記述だけを使い、捏造しないでください。
+- answer_options には、想定される回答を短い選択肢の形で挙げてください。
+  学習者がタイプせずに選べる粒度にしてください。
+- intent には、その質問でカリキュラム構造の何を決めたいのかを書いてください。
+  これは学習者には見せません。
+- 質問文は日本語で、簡潔に。前置きや挨拶は不要です。
+
+## 資料の分析結果
+
+%(analysis)s
+"""
+
+
+@lru_cache(maxsize=1)
+def _client() -> genai.Client:
+    return genai.Client(
+        vertexai=settings.use_vertexai,
+        project=settings.project_id,
+        location=settings.genai_location,
+    )
+
+
+def socratic_probe(ingest_result: IngestResult) -> ProbeResult:
+    """資料の分析結果をもとに、前提知識・目的を引き出す逆質問を生成する。
 
     Args:
-        curriculum_id: 対象カリキュラムのID。
-        topic_clusters: ingest_multimodal の返り値。
-        chat_history: これまでの対話履歴。同じ質問の繰り返しを避けるために使う。
+        ingest_result: ingest_multimodal の返り値。
 
     Returns:
-        質問文と、その質問の根拠になった資料上の箇所。
-        例: {"questions": [{"text": ..., "evidence": [...]}]}
+        ProbeResult。質問は最大 2 件で、それぞれ資料上の根拠を持つ。
     """
-    raise NotImplementedError("Phase 3 で実装")
+    analysis = ingest_result.model_dump_json(indent=2, exclude_none=True)
+    prompt = PROMPT % {"max": MAX_QUESTIONS, "analysis": analysis}
+
+    response = _client().models.generate_content(
+        model=settings.gemini_model,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ProbeResult,
+            temperature=0.3,
+        ),
+    )
+
+    parsed = response.parsed
+    result = parsed if isinstance(parsed, ProbeResult) else ProbeResult.model_validate_json(response.text)
+    result.questions = result.questions[:MAX_QUESTIONS]
+    return result
 
 
-__all__ = ["socratic_probe"]
+__all__ = ["socratic_probe", "MAX_QUESTIONS"]

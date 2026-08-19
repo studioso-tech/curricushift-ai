@@ -16,6 +16,7 @@ from google.adk.agents import Agent
 from app.config import settings
 from app.tools.ingest import ingest_multimodal
 from app.tools.mutate import mutate_graph
+from app.tools.plan import build_initial_curriculum
 from app.tools.socratic import socratic_probe
 
 # ---------------------------------------------------------------------------
@@ -39,7 +40,11 @@ INSTRUCTION = """\
            統計の基礎はどこまで学習済みですか」
    悪い例:「あなたの学習目標を教えてください」
 
-3. 学習者の発話に以下のシグナルを検知したら、必ず mutate_graph を呼び出して
+3. 学習者の回答が得られたら build_initial_curriculum でカリキュラムを構築します。
+   回答を構造に反映してください。教科書的な順序をそのまま返してはいけません。
+   「その分野は専門だ」と言われたら、難易度を下げるのではなくノードごと作りません。
+
+4. 学習者の発話に以下のシグナルを検知したら、必ず mutate_graph を呼び出して
    グラフを実際に書き換えてください。
    - 負荷（難しすぎる、心が折れそう、細かすぎる）
    - 退屈・逸脱（理論はいい、実践を早く）
@@ -80,6 +85,7 @@ curricushift_agent = Agent(
     tools=[
         ingest_multimodal,
         socratic_probe,
+        build_initial_curriculum,
         mutate_graph,
     ],
 )

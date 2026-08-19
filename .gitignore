@@ -36,3 +36,6 @@ Thumbs.db
 # エディタ
 .vscode/
 .idea/
+
+# 取り込み結果のキャッシュ
+.cache/

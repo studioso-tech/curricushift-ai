@@ -25,11 +25,17 @@ from pydantic import BaseModel, Field
 
 
 class LearningPersona(str, Enum):
-    """学習特性。セッションを通じてプロファイリングし、以後の出題トーンに反映する。"""
+    """学習特性。セッションを通じてプロファイリングし、以後の構造生成に反映する。
 
-    CODE_FIRST = "code_first"
-    THEORY_FIRST = "theory_first"
-    VISUAL = "visual"
+    語彙はドメイン非依存にしてある。本プロダクトは開発・料理・旅行設計・
+    ガバナンスなど分野を問わず使うため、"code_first" のような開発者前提の
+    語彙を置くと、料理の学習者が "code_first" に分類されるような破綻が起きる。
+    """
+
+    PRACTICE_FIRST = "practice_first"      # 先に手を動かし、後から理屈を回収する
+    THEORY_FIRST = "theory_first"          # 原理を押さえてから実践に入る
+    VISUAL = "visual"                      # 図解・可視化で理解する
+    TEACHING_ORIENTED = "teaching_oriented"  # 人に説明することを前提に学ぶ
     UNKNOWN = "unknown"
 
 
@@ -201,6 +207,75 @@ class CurriculumNode(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Socratic 対話と初期カリキュラム生成（Phase 3）
+# ---------------------------------------------------------------------------
+
+
+class SocraticQuestion(BaseModel):
+    """学習者に投げる逆質問。
+
+    汎用チャットボットとの差は「根拠を持って訊く」ことにある。
+    「学習目標を教えてください」ではなく「あなたの資料のここにこう書かれているが、
+    これはどちらの意味か」と訊けるかどうか。そのため evidence を必須に近い扱いにする。
+    """
+
+    question_id: str
+    text: str = Field(description="学習者に見せる質問文。1〜2文で簡潔に。")
+    intent: str = Field(description="この質問で何を確かめたいのか（学習者には見せない）。")
+    evidence: list[Evidence] = Field(
+        default_factory=list,
+        description="この質問の根拠になった資料上の箇所。空にしないこと。",
+    )
+    answer_options: list[str] = Field(
+        default_factory=list,
+        description="想定される回答の型。UI の選択肢としてそのまま提示できる粒度にする。",
+    )
+
+
+class ProbeResult(BaseModel):
+    """socratic_probe の返り値。
+
+    質問は最大2件に絞る。3件以上並べると学習者が答える前に離脱するため、
+    「最も構造を左右する問い」だけを選ばせる。
+    """
+
+    # 既定値を与えない（必須フィールドにする）。理由は InitialCurriculumPlan.nodes を参照。
+    questions: list[SocraticQuestion]
+
+
+class QAPair(BaseModel):
+    """逆質問と、それに対する学習者の回答。初期グラフ生成の入力になる。"""
+
+    question: str
+    answer: str
+
+
+class InitialCurriculumPlan(BaseModel):
+    """初期 DAG の生成結果。
+
+    ノードの並びは学習者の回答を反映していなければならない。
+    「実装は未経験」と答えたなら理論ノードを薄く、手を動かすノードを先に置く。
+    回答を無視した教科書順を返した時点で、このプロダクトの価値は消える。
+    """
+
+    title: str = Field(description="カリキュラム全体のタイトル。")
+    goal: str = Field(description="学習者の回答から言語化した学習目的。")
+
+    # 既定値を与えてはいけない。
+    # Pydantic で default_factory を付けると生成される JSON Schema 上で
+    # そのフィールドが optional になり、モデルは最も生成コストの高い nodes を
+    # 丸ごと省略してくる（実測: finish_reason=STOP のまま nodes キー自体が無い
+    # レスポンスが返り、タイトルと根拠だけのカリキュラムが生成された）。
+    # 構造化出力では「必ず出させたいフィールドに既定値を置かない」こと。
+    nodes: list[NodeDraft]
+
+    ordering_rationale: str = Field(
+        description="なぜこの順序にしたのか。学習者の回答のどこを根拠にしたかを明記する。",
+    )
+    persona: LearningPersona = LearningPersona.UNKNOWN
+
+
+# ---------------------------------------------------------------------------
 # ミューテーション・パッチ
 # ---------------------------------------------------------------------------
 
@@ -323,11 +398,14 @@ class IngestResult(BaseModel):
     あくまで資料「間」の構造だけを返す。
     """
 
-    clusters: list[TopicCluster] = Field(default_factory=list)
-    cross_references: list[CrossReference] = Field(default_factory=list)
-    gaps: list[KnowledgeGap] = Field(default_factory=list)
+    # 既定値を与えない（必須フィールドにする）。
+    # optional にするとモデルが生成コストの高いフィールドを丸ごと省略してくる。
+    # 詳細は InitialCurriculumPlan.nodes のコメント参照。
+    # 「必須」はキーの存在を要求するだけで、中身が空配列になることは許容される。
+    clusters: list[TopicCluster]
+    cross_references: list[CrossReference]
+    gaps: list[KnowledgeGap]
     learner_signals: list[str] = Field(
-        default_factory=list,
         description="資料から読み取れる学習者の傾向（例:「感覚で判断し言語化できていない」）。",
     )
 

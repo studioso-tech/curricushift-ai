@@ -20,8 +20,9 @@ venv/
 
 # デモ用の資料（実データはコミットしない）
 samples/private/
-*.mp3
 *.wav
+*.mp3
+!samples/audio/*.wav
 *.mp4
 
 # ログ

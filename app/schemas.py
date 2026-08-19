@@ -257,6 +257,81 @@ class MutationPatch(BaseModel):
     persona_update: LearningPersona | None = None
 
 
+# ---------------------------------------------------------------------------
+# マルチモーダル取り込みの結果（Phase 2）
+# ---------------------------------------------------------------------------
+
+
+class Evidence(BaseModel):
+    """資料内の具体的な箇所。逆質問の根拠として提示するために保持する。
+
+    「あなたの資料のここにこう書いてある」と言えるかどうかが、
+    汎用チャットボットとの分岐点になるため、出典を必ず持たせる。
+    """
+
+    source_id: str
+    locator: str = Field(description="ページ番号・時刻・行など、資料内での位置。")
+    quote: str = Field(description="該当箇所の短い引用または要約。")
+
+
+class TopicCluster(BaseModel):
+    """複数の資料にまたがる1つの主題。
+
+    資料ごとの要約ではなく、資料を横断してまとまる主題を単位にする。
+    これが初期DAGのノード候補になる。
+    """
+
+    cluster_id: str
+    title: str
+    summary: str
+    evidence: list[Evidence] = Field(default_factory=list)
+    suggested_node_type: NodeType = NodeType.CONCEPT
+    estimated_difficulty: Difficulty = Difficulty.MEDIUM
+
+
+class CrossReference(BaseModel):
+    """語彙が異なるために単純検索では結びつかない、資料間の対応関係。
+
+    例: 手書きノートの「音が変わったら火を止める」（感覚的記述）と
+        書籍目次の「タンパク質の変性温度」（科学的用語）は同じ現象を指す。
+
+    この発見こそが受動的なRAGとの差であり、逆質問の材料になる。
+    """
+
+    cross_ref_id: str
+    relation: str = Field(description="両者がどう対応するかの説明。1〜2文。")
+    left: Evidence
+    right: Evidence
+    vocabulary_gap: bool = Field(
+        default=False,
+        description="語彙が全く異なるため単純なキーワード検索では結びつかない対応か。",
+    )
+
+
+class KnowledgeGap(BaseModel):
+    """資料側に欠けている、または学習者が繰り返しつまずいている論点。"""
+
+    gap_id: str
+    description: str
+    evidence: list[Evidence] = Field(default_factory=list)
+
+
+class IngestResult(BaseModel):
+    """ingest_multimodal の返り値。
+
+    個々の資料の要約は含めない。含めると「要約を返すチャットボット」に退化するため、
+    あくまで資料「間」の構造だけを返す。
+    """
+
+    clusters: list[TopicCluster] = Field(default_factory=list)
+    cross_references: list[CrossReference] = Field(default_factory=list)
+    gaps: list[KnowledgeGap] = Field(default_factory=list)
+    learner_signals: list[str] = Field(
+        default_factory=list,
+        description="資料から読み取れる学習者の傾向（例:「感覚で判断し言語化できていない」）。",
+    )
+
+
 class MutationRecord(BaseModel):
     """curricula/{cid}/mutations/{mid}
 
@@ -291,4 +366,9 @@ __all__ = [
     "Edge",
     "MutationPatch",
     "MutationRecord",
+    "Evidence",
+    "TopicCluster",
+    "CrossReference",
+    "KnowledgeGap",
+    "IngestResult",
 ]

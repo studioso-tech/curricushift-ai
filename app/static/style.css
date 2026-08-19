@@ -287,6 +287,70 @@ body {
   stroke-width: 2;
 }
 
+/* 概念解説動画（Veo）の再生ボタン */
+.play-btn circle {
+  fill: rgba(79, 211, 148, .14);
+  stroke: var(--accent-dim);
+  stroke-width: 1;
+}
+.play-btn:hover circle { fill: rgba(79, 211, 148, .28); }
+.play-tri { fill: var(--accent); stroke: none; }
+.play-label {
+  fill: var(--accent);
+  font-size: 10px;
+  font-family: "JetBrains Mono", monospace;
+}
+
+/* 動画モーダル */
+.video-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 10, 12, .78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 50;
+}
+.video-box {
+  width: min(760px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.video-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.video-head h3 { margin: 0; font-size: 14px; font-weight: 700; }
+.video-head p { margin: 3px 0 0; font-size: 12px; color: var(--text-dim); }
+.video-close {
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+.video-close:hover { color: var(--text); border-color: var(--text-faint); }
+.video-box video { display: block; width: 100%; background: #000; }
+.video-foot {
+  margin: 0;
+  padding: 9px 16px 13px;
+  font-size: 11px;
+  color: var(--text-faint);
+  font-family: "JetBrains Mono", monospace;
+}
+
 .edge {
   fill: none;
   stroke: #39424a;

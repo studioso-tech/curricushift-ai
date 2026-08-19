@@ -21,7 +21,7 @@ import json
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -189,6 +189,65 @@ def chat(curriculum_id: str, body: ChatRequest) -> dict:
         "node_count_after": result.node_count_after,
         "changed_node_ids": result.changed_node_ids,
     }
+
+
+# ---------------------------------------------------------------------------
+# 概念解説動画（Veo）
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/video")
+def get_concept_video(curriculum_id: str, node_id: str, generate: bool = False):
+    """ノードの概念解説動画を返す。
+
+    Veo は秒課金なので、既定では **生成しない**。キャッシュがあれば返し、
+    無ければ 404 と「生成可能かどうか」を返すだけにする。
+    実際に生成するのは generate=true を明示したときだけ。
+
+    UI 側のボタンを押した瞬間に課金が走る作りにしないための分離。
+    """
+    from app.tools.illustrate import cached_path, generate_concept_video, is_illustratable
+
+    path = cached_path(node_id)
+    if path.exists():
+        return FileResponse(str(path), media_type="video/mp4")
+
+    node = next((n for n in list_nodes(curriculum_id) if n.node_id == node_id), None)
+    if node is None:
+        raise HTTPException(status_code=404, detail=f"ノード {node_id} が見つかりません")
+
+    if not generate:
+        raise HTTPException(
+            status_code=404,
+            detail="この概念の解説動画はまだ生成されていません",
+            headers={"X-Illustratable": "1" if is_illustratable(node) else "0"},
+        )
+
+    if not is_illustratable(node):
+        raise HTTPException(
+            status_code=400,
+            detail=f"種別 {node.type.value} のノードは動画生成の対象外です",
+        )
+
+    video = generate_concept_video(node)
+    return FileResponse(str(video.path), media_type="video/mp4")
+
+
+@app.get("/api/curricula/{curriculum_id}/videos")
+def list_concept_videos(curriculum_id: str) -> dict:
+    """どのノードに動画があるか（および生成可能か）を返す。
+
+    UI はこれを見て、再生ボタンを出すか生成ボタンを出すかを決める。
+    """
+    from app.tools.illustrate import cached_path, is_illustratable
+
+    out = {}
+    for node in list_nodes(curriculum_id):
+        out[node.node_id] = {
+            "available": cached_path(node.node_id).exists(),
+            "illustratable": is_illustratable(node),
+        }
+    return out
 
 
 # ---------------------------------------------------------------------------

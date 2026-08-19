@@ -34,6 +34,62 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 let prevSignature = new Map();
 let firstPaint = true;
 
+/** ノードごとの概念解説動画の有無。available なノードにだけ再生ボタンを出す。 */
+let videoState = {};
+
+async function refreshVideoState() {
+  try {
+    const res = await fetch(`/api/curricula/${CID}/videos`);
+    if (res.ok) videoState = await res.json();
+  } catch (_) { /* 動画が無くても本体は動くので握りつぶす */ }
+}
+
+/** 概念解説動画をモーダルで再生する。 */
+function openVideo(node) {
+  const back = document.createElement('div');
+  back.className = 'video-modal';
+
+  const box = document.createElement('div');
+  box.className = 'video-box';
+
+  const head = document.createElement('div');
+  head.className = 'video-head';
+  head.innerHTML = `<div><h3></h3><p></p></div>`;
+  head.querySelector('h3').textContent = node.title;
+  head.querySelector('p').textContent = node.summary || '';
+
+  const close = document.createElement('button');
+  close.className = 'video-close';
+  close.type = 'button';
+  close.textContent = '閉じる';
+  head.appendChild(close);
+
+  const video = document.createElement('video');
+  video.src = `/api/curricula/${CID}/nodes/${encodeURIComponent(node.id)}/video`;
+  video.controls = true;
+  video.autoplay = true;
+  video.loop = true;
+  video.playsInline = true;
+
+  const foot = document.createElement('p');
+  foot.className = 'video-foot';
+  foot.textContent = 'Veo が生成した概念解説アニメーション';
+
+  box.appendChild(head);
+  box.appendChild(video);
+  box.appendChild(foot);
+  back.appendChild(box);
+  document.body.appendChild(back);
+
+  const dismiss = () => back.remove();
+  close.addEventListener('click', dismiss);
+  back.addEventListener('click', (e) => { if (e.target === back) dismiss(); });
+  document.addEventListener('keydown', function onKey(e) {
+    if (e.key === 'Escape') { dismiss(); document.removeEventListener('keydown', onKey); }
+  });
+  close.focus();
+}
+
 /* ------------------------------------------------------------ レイアウト */
 
 function layout(view) {
@@ -188,6 +244,25 @@ function render(view) {
         x: cx, y: cy + 4, 'text-anchor': 'middle',
       }, g);
       t.textContent = n.order;
+    }
+
+    // 概念解説動画（Veo）がキャッシュ済みのノードには再生ボタンを出す。
+    // 未生成のものにはボタンを出さない。押した瞬間に課金が走る作りにしないため、
+    // 生成は明示的な操作（サーバー側の generate=true）に限定している。
+    if (videoState[n.id] && videoState[n.id].available) {
+      const bx = 14, by = NODE_H - 22;
+      const btn = el('g', { class: 'play-btn', 'data-node': n.id }, g);
+      el('circle', { cx: bx + 7, cy: by + 1, r: 9 }, btn);
+      el('path', { d: `M ${bx + 4} ${by - 4} L ${bx + 12} ${by + 1} L ${bx + 4} ${by + 6} Z`, class: 'play-tri' }, btn);
+      const lbl = el('text', { class: 'play-label', x: bx + 21, y: by + 5 }, btn);
+      lbl.textContent = '解説動画';
+      btn.style.cursor = 'pointer';
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openVideo(n);
+      });
+      // 再生ボタンと重なるのでメタ情報を右へ寄せる
+      g.querySelector('.node-meta').setAttribute('x', bx + 78);
     }
 
     const tip = el('title', {}, g);
@@ -365,6 +440,7 @@ seedBtn.addEventListener('click', async () => {
 /* ------------------------------------------------------------- 起動 */
 
 (async function boot() {
+  await refreshVideoState();
   try {
     const res = await fetch(`/api/curricula/${CID}/graph`);
     if (res.ok) render(await res.json());

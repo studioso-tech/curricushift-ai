@@ -17,7 +17,7 @@ from functools import lru_cache
 from google import genai
 from google.genai import types
 
-from app import graph
+from app import graph, i18n
 from app.config import settings
 from app.firestore_client import list_nodes, nodes_ref, save_curriculum, save_nodes
 from app.schemas import (
@@ -120,17 +120,21 @@ def _generate(prompt: str) -> InitialCurriculumPlan:
 def build_initial_curriculum(
     ingest_result: IngestResult,
     qa_pairs: list[QAPair],
+    lang: str = i18n.DEFAULT,
 ) -> InitialCurriculumPlan:
     """資料の分析結果と逆質問への回答から、初期 DAG を生成する。
 
     生成物は app.graph の検証を通す。不整合があれば修正指示を付けて再生成する。
+
+    Args:
+        lang: 出力言語（ja / en）。ノード名や順序の根拠がこの言語で生成される。
 
     Raises:
         ValueError: 再生成しても不整合が解消しない場合。
     """
     analysis = ingest_result.model_dump_json(indent=2, exclude_none=True)
     qa_text = "\n\n".join(f"Q: {p.question}\nA: {p.answer}" for p in qa_pairs)
-    prompt = PROMPT % {"analysis": analysis, "qa": qa_text}
+    prompt = PROMPT % {"analysis": analysis, "qa": qa_text} + i18n.output_directive(lang)
 
     plan = _generate(prompt)
 

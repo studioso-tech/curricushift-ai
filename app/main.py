@@ -22,7 +22,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -32,6 +32,7 @@ from app import local_tls
 # Google のクライアントを import する前に呼ぶ必要がある
 local_tls.apply()
 
+from app import i18n  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.firestore_client import (  # noqa: E402
     curriculum_ref,
@@ -180,6 +181,7 @@ async def stream_graph(curriculum_id: str, request: Request) -> StreamingRespons
 
 class ChatRequest(BaseModel):
     utterance: str
+    lang: str = i18n.DEFAULT
 
 
 @app.post("/api/curricula/{curriculum_id}/chat")
@@ -192,7 +194,7 @@ def chat(curriculum_id: str, body: ChatRequest) -> dict:
     if not body.utterance.strip():
         raise HTTPException(status_code=400, detail="発話が空です")
 
-    result = mutate_graph(curriculum_id, body.utterance)
+    result = mutate_graph(curriculum_id, body.utterance, lang=i18n.normalize(body.lang))
     return {
         "mutated": result.mutated,
         "message": result.message,
@@ -215,7 +217,11 @@ def _ingest_state_ref(curriculum_id: str):
 
 
 @app.post("/api/curricula/{curriculum_id}/ingest")
-async def ingest(curriculum_id: str, files: list[UploadFile] = File(...)) -> dict:
+async def ingest(
+    curriculum_id: str,
+    files: list[UploadFile] = File(...),
+    lang: str = Form(i18n.DEFAULT),
+) -> dict:
     """散らかった資料を一括で受け取り、資料間の構造を抽出して逆質問を返す。
 
     ここがプロダクトの入口。個々の資料を要約するのではなく、
@@ -240,8 +246,9 @@ async def ingest(curriculum_id: str, files: list[UploadFile] = File(...)) -> dic
             dest.write_bytes(await upload.read())
             paths.append(str(dest))
 
-        result = ingest_multimodal(paths)
-        probe = socratic_probe(result)
+        lang = i18n.normalize(lang)
+        result = ingest_multimodal(paths, lang=lang)
+        probe = socratic_probe(result, lang=lang)
 
         # 取り込み結果を Firestore に置いて、次のリクエストで拾えるようにする。
         # Cloud Run はリクエストごとに別インスタンスになりうるため、
@@ -298,6 +305,7 @@ async def ingest(curriculum_id: str, files: list[UploadFile] = File(...)) -> dic
 
 class BuildRequest(BaseModel):
     answers: list[dict]  # [{"question": "...", "answer": "..."}]
+    lang: str = i18n.DEFAULT
 
 
 @app.post("/api/curricula/{curriculum_id}/build")
@@ -316,7 +324,7 @@ def build(curriculum_id: str, body: BuildRequest) -> dict:
     ingest_result = IngestResult(**data["result"])
     qa = [QAPair(question=a.get("question", ""), answer=a.get("answer", "")) for a in body.answers]
 
-    plan = build_initial_curriculum(ingest_result, qa)
+    plan = build_initial_curriculum(ingest_result, qa, lang=i18n.normalize(body.lang))
     _, nodes = persist_curriculum(
         plan, owner_uid="demo_user", curriculum_id=curriculum_id
     )

@@ -24,6 +24,7 @@ from pathlib import Path
 from google import genai
 from google.genai import types
 
+from app import i18n
 from app.config import settings
 from app.schemas import IngestResult, SourceKind
 
@@ -150,11 +151,12 @@ def _client() -> genai.Client:
     )
 
 
-def ingest_multimodal(source_paths: list[str]) -> IngestResult:
+def ingest_multimodal(source_paths: list[str], lang: str = i18n.DEFAULT) -> IngestResult:
     """散らかった資料群を横断的に読み込み、資料「間」の構造を返す。
 
     Args:
         source_paths: PDF・画像・音声・テキストのパス一覧。種別は拡張子から判定する。
+        lang: 出力言語（ja / en）。資料自体は元の言語のまま読む。
 
     Returns:
         IngestResult。クラスタ・資料間の対応関係・欠落・学習者シグナルを含む。
@@ -165,7 +167,7 @@ def ingest_multimodal(source_paths: list[str]) -> IngestResult:
     if missing:
         raise FileNotFoundError(f"資料が見つかりません: {[str(p) for p in missing]}")
 
-    parts = [types.Part.from_text(text=PROMPT), *_build_parts(paths)]
+    parts = [types.Part.from_text(text=PROMPT + i18n.output_directive(lang)), *_build_parts(paths)]
 
     response = _client().models.generate_content(
         model=settings.gemini_model,

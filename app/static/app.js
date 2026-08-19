@@ -31,15 +31,8 @@ const TITLE_MAX_LINES = 2;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-const NODE_TYPE_JA = {
-  concept: '直感的理解',
-  theory: '理論',
-  hands_on: '実践',
-  project: '統合課題',
-  application: '応用',
-  quiz: '確認',
-};
-const DIFFICULTY_JA = { easy: 'やさしい', medium: 'ふつう', hard: '手ごわい' };
+function nodeTypeLabel(type) { return t(`type.${type}`) !== `type.${type}` ? t(`type.${type}`) : type; }
+function difficultyLabel(d) { return t(`diff.${d}`) !== `diff.${d}` ? t(`diff.${d}`) : d; }
 
 const svg = document.getElementById('canvas');
 const stageEmpty = document.getElementById('stage-empty');
@@ -138,10 +131,11 @@ function addTags(col, tags) {
   if (!tags || !tags.length) return;
   const box = document.createElement('div');
   box.className = 'tags';
-  for (const t of tags) {
+  // ループ変数を t にしない。翻訳関数 t() を覆い隠してしまう。
+  for (const tag of tags) {
     const s = document.createElement('span');
-    s.className = `tag ${t.kind || ''}`;
-    s.textContent = t.label;
+    s.className = `tag ${tag.kind || ''}`;
+    s.textContent = tag.label;
     box.appendChild(s);
   }
   col.appendChild(box);
@@ -153,7 +147,7 @@ function addFindings(col, gaps) {
   if (!gaps.length) return;
   const head = document.createElement('p');
   head.className = 'finding-head';
-  head.textContent = '語彙が違うので検索では結びつかない箇所が見つかりました。';
+  head.textContent = t('chat.findingHead');
   col.appendChild(head);
 
   for (const x of gaps.slice(0, 3)) {
@@ -182,8 +176,10 @@ function addDropInvite(col) {
   zone.className = 'inline-drop';
   zone.innerHTML = `
     <span class="idrop-icon"></span>
-    <span class="idrop-main">資料をここに落とす、またはクリックして選ぶ</span>
-    <span class="idrop-sub">PDF / 画像 / 音声 / テキスト、混ざっていて構いません</span>`;
+    <span class="idrop-main"></span>
+    <span class="idrop-sub"></span>`;
+  zone.querySelector('.idrop-main').textContent = t('chat.dropInviteMain');
+  zone.querySelector('.idrop-sub').textContent = t('chat.dropInviteSub');
   zone.addEventListener('click', () => picker.click());
   col.appendChild(zone);
   scrollLog();
@@ -202,37 +198,25 @@ function setBusy(busy) {
 
 function greet() {
   phase = 'idle';
-  const { col } = addMsg('agent', {
-    text: 'こんにちは。学習カリキュラムを一緒に作るパートナーです。\n'
-        + 'まず、手元にある資料をまとめて渡してください。'
-        + '講義PDF、走り書きのメモ、撮っただけの板書写真、聞き返していない音声メモ。'
-        + '整理されていなくて構いません。散らかったままの方が、むしろ手がかりが多く残っています。',
-  });
+  const { col } = addMsg('agent', { text: t('chat.greet') });
   addDropInvite(col);
+}
+
+/** よく使う申告のショートカット。押すと本文の発話として送られる。 */
+const QUICK_KEYS = ['tooHard', 'known', 'deadline', 'goalShift'];
+
+function addQuickChoices(col, keys = QUICK_KEYS) {
+  const labels = keys.map(k => t(`quick.${k}`));
+  addChoices(col, labels, (picked) => {
+    const key = keys[labels.indexOf(picked)];
+    sendUtterance(key ? t(`quick.${key}.say`) : picked);
+  });
 }
 
 function recap(view) {
   phase = 'active';
-  const { col } = addMsg('agent', {
-    text: `「${view.title}」の続きですね。\n`
-        + '学習中に感じたことを何でも書いてください。'
-        + '難しすぎる、もう知っている、締切ができた——そう伝えてもらえれば、'
-        + '左の地図そのものを組み替えます。',
-  });
-  addChoices(col, [
-    'この章は難しすぎる',
-    'ここはもう知っている',
-    '締切ができた',
-    '目的が変わった',
-  ], (o) => {
-    const map = {
-      'この章は難しすぎる': '今の理論のところ、分量が重くて心が折れそうです。もっと噛み砕いてほしい。',
-      'ここはもう知っている': 'その分野は仕事で毎日扱っているので、説明は不要です。',
-      '締切ができた': '来週までに間に合わせないといけなくなりました。',
-      '目的が変わった': '理論の深掘りはいいので、人に説明する練習を早めにやりたいです。',
-    };
-    sendUtterance(map[o] || o);
-  });
+  const { col } = addMsg('agent', { text: t('chat.recap', { title: view.title }) });
+  addQuickChoices(col);
 }
 
 async function uploadFiles(files, note = '') {
@@ -240,7 +224,7 @@ async function uploadFiles(files, note = '') {
   if (phase === 'ingesting' || phase === 'building') return;
 
   // ユーザー側の発言として、渡した資料を並べる
-  const { col } = addMsg('user', { text: note || 'これが手元にある資料です。' });
+  const { col } = addMsg('user', { text: note || t('chat.myMaterials') });
   const box = document.createElement('div');
   box.className = 'attachments';
   for (const f of files) {
@@ -257,10 +241,11 @@ async function uploadFiles(files, note = '') {
 
   phase = 'ingesting';
   setBusy(true);
-  const thinking = addThinking('資料を横断して読んでいます。要約ではなく、資料どうしの関係を探しています…');
+  const thinking = addThinking(t('think.ingest'));
 
   const fd = new FormData();
   for (const f of files) fd.append('files', f, f.name);
+  fd.append('lang', currentLang());
 
   try {
     const res = await fetch(`/api/curricula/${CID}/ingest`, { method: 'POST', body: fd });
@@ -268,14 +253,14 @@ async function uploadFiles(files, note = '') {
     thinking.remove();
 
     if (!res.ok) {
-      addMsg('agent', { text: data.detail || '資料の読み込みに失敗しました。もう一度試してください。' });
+      addMsg('agent', { text: data.detail || t('err.ingest') });
       phase = 'idle';
       return;
     }
     presentFindings(data);
   } catch (err) {
     thinking.remove();
-    addMsg('agent', { text: `資料の読み込みに失敗しました: ${err}` });
+    addMsg('agent', { text: t('err.network', {e: err}) });
     phase = 'idle';
   } finally {
     setBusy(false);
@@ -286,7 +271,7 @@ function presentFindings(data) {
   const gaps = (data.cross_references || []).filter(x => x.vocabulary_gap);
 
   const { col } = addMsg('agent', {
-    text: `${data.source_count} 件の資料を読みました。`,
+    text: t('chat.readCount', { n: data.source_count }),
   });
   addFindings(col, gaps);
 
@@ -338,7 +323,7 @@ function askNext() {
 async function buildCurriculum() {
   phase = 'building';
   setBusy(true);
-  const thinking = addThinking('あなたの答えに合わせて、学習の順序を組み立てています…');
+  const thinking = addThinking(t('think.build'));
 
   const answers = pendingQuestions.filter(q => q.answer)
     .map(q => ({ question: q.text, answer: q.answer }));
@@ -347,13 +332,13 @@ async function buildCurriculum() {
     const res = await fetch(`/api/curricula/${CID}/build`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ answers }),
+      body: JSON.stringify({ answers, lang: currentLang() }),
     });
     const data = await res.json();
     thinking.remove();
 
     if (!res.ok) {
-      addMsg('agent', { text: data.detail || 'カリキュラムの生成に失敗しました。' });
+      addMsg('agent', { text: data.detail || t('err.build') });
       phase = 'asking';
       return;
     }
@@ -364,29 +349,22 @@ async function buildCurriculum() {
 
     // グラフの描画は SSE が担当する。ここでは会話だけ進める。
     const { col } = addMsg('agent', {
-      text: `「${data.title}」として組みました。左の地図をご覧ください。\n\n${data.ordering_rationale}`,
+      text: t('chat.builtAs', { title: data.title, rationale: data.ordering_rationale }),
     });
     addTags(col, [
-      { label: `${data.node_count} ステップ` },
-      { label: `傾向: ${personaJa(data.persona)}` },
+      { label: t('tag.steps', { n: data.node_count }) },
+      { label: t('tag.persona', { p: personaLabel(data.persona) }) },
     ]);
 
     const { col: col2 } = addMsg('agent', {
-      text: '進めながら、感じたことをそのまま書いてください。地図の方を作り変えます。',
+      text: t('chat.afterBuild'),
     });
-    addChoices(col2, ['この章は難しすぎる', 'ここはもう知っている', '締切ができた'], (o) => {
-      const map = {
-        'この章は難しすぎる': '今の理論のところ、分量が重くて心が折れそうです。もっと噛み砕いてほしい。',
-        'ここはもう知っている': 'その分野は仕事で毎日扱っているので、説明は不要です。',
-        '締切ができた': '来週までに間に合わせないといけなくなりました。',
-      };
-      sendUtterance(map[o] || o);
-    });
+    addQuickChoices(col2, ['tooHard', 'known', 'deadline']);
 
     phase = 'active';
   } catch (err) {
     thinking.remove();
-    addMsg('agent', { text: `生成に失敗しました: ${err}` });
+    addMsg('agent', { text: t('err.network', {e: err}) });
     phase = 'asking';
   } finally {
     setBusy(false);
@@ -410,39 +388,39 @@ async function sendUtterance(text) {
   if (phase !== 'active') {
     addMsg('user', { text });
     addMsg('agent', {
-      text: 'まだカリキュラムがありません。先に資料を渡してください（左下の ＋ から追加できます）。',
+      text: t('chat.needMaterials'),
     });
     return;
   }
 
   addMsg('user', { text });
   setBusy(true);
-  const thinking = addThinking('地図を組み替えるべきか考えています…');
+  const thinking = addThinking(t('think.mutate'));
 
   try {
     const res = await fetch(`/api/curricula/${CID}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ utterance: text }),
+      body: JSON.stringify({ utterance: text, lang: currentLang() }),
     });
     const data = await res.json();
     thinking.remove();
 
     if (!res.ok) {
-      addMsg('agent', { text: data.detail || '処理に失敗しました。' });
+      addMsg('agent', { text: data.detail || t('err.chat') });
       return;
     }
 
     const { col } = addMsg('agent', { text: data.message });
     const tags = [{
-      label: data.mutated ? MUTATION_JA[data.mutation_type] || data.mutation_type : '構造は変えていません',
+      label: data.mutated ? mutationLabel(data.mutation_type) : t('tag.noChange'),
       kind: data.mutated ? 'mutated' : 'nochange',
     }];
     if (data.mutated) {
       if (data.node_count_before !== data.node_count_after) {
-        tags.push({ label: `${data.node_count_before} → ${data.node_count_after} ステップ` });
+        tags.push({ label: t('tag.stepChange', { a: data.node_count_before, b: data.node_count_after }) });
       }
-      tags.push({ label: `${data.changed_node_ids.length} 箇所を更新` });
+      tags.push({ label: t('tag.changed', { n: data.changed_node_ids.length }) });
     }
     addTags(col, tags);
 
@@ -450,7 +428,7 @@ async function sendUtterance(text) {
     if (data.mutated) startSpotlight(data);
   } catch (err) {
     thinking.remove();
-    addMsg('agent', { text: `通信に失敗しました: ${err}` });
+    addMsg('agent', { text: t('err.network', {e: err}) });
   } finally {
     setBusy(false);
     input.focus();
@@ -472,7 +450,7 @@ let spotlightTimer = null;
 function startSpotlight(data) {
   spotlight = {
     type: data.mutation_type,
-    label: MUTATION_JA[data.mutation_type] || data.mutation_type,
+    label: mutationLabel(data.mutation_type),
     message: data.message,
     before: data.node_count_before,
     after: data.node_count_after,
@@ -508,7 +486,7 @@ function applySpotlight() {
   diffBox.innerHTML = '';
   const kicker = document.createElement('div');
   kicker.className = 'diff-kicker';
-  kicker.textContent = 'STRUCTURE CHANGED';
+  kicker.textContent = t('diff.kicker');
   diffBox.appendChild(kicker);
 
   const h = document.createElement('div');
@@ -525,23 +503,24 @@ function applySpotlight() {
     const c = document.createElement('div');
     c.className = 'diff-count';
     c.innerHTML = `<span class="was"></span><span class="arrow">→</span><span class="now"></span>`;
-    c.querySelector('.was').textContent = `${spotlight.before} ステップ`;
-    c.querySelector('.now').textContent = `${spotlight.after} ステップ`;
+    c.querySelector('.was').textContent = t('diff.steps', { n: spotlight.before });
+    c.querySelector('.now').textContent = t('diff.steps', { n: spotlight.after });
     diffBox.appendChild(c);
   }
 
   if (titles.length) {
     const ul = document.createElement('ul');
     ul.className = 'diff-list';
-    for (const t of titles.slice(0, 4)) {
+    // ループ変数を t にしない。翻訳関数 t() を覆い隠してしまう。
+    for (const title of titles.slice(0, 4)) {
       const li = document.createElement('li');
-      li.textContent = t;
+      li.textContent = title;
       ul.appendChild(li);
     }
     if (titles.length > 4) {
       const li = document.createElement('li');
       li.className = 'more';
-      li.textContent = `ほか ${titles.length - 4} 件`;
+      li.textContent = t('diff.more', {n: titles.length - 4});
       ul.appendChild(li);
     }
     diffBox.appendChild(ul);
@@ -550,29 +529,21 @@ function applySpotlight() {
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'diff-close';
-  close.textContent = '閉じる';
+  close.textContent = t('diff.close');
   close.addEventListener('click', endSpotlight);
   diffBox.appendChild(close);
 
   diffBox.classList.remove('hidden');
 }
 
-const MUTATION_JA = {
-  NODE_SPLIT: 'ステップを分割しました',
-  PREREQ_REWIRE: '順序をつなぎ替えました',
-  DEMOTE_TO_REFERENCE: '必須経路から外しました',
-  PROMOTE_PRIORITY: '優先順位を繰り上げました',
-  NO_CHANGE: '構造は変えていません',
-};
+function mutationLabel(type) {
+  const s = t(`mut.${type}`);
+  return s === `mut.${type}` ? type : s;
+}
 
-function personaJa(p) {
-  return {
-    practice_first: '手を動かしてから理解する',
-    theory_first: '原理を押さえてから進む',
-    visual: '図解で理解する',
-    teaching_oriented: '人に説明することを前提に学ぶ',
-    unknown: '未判定',
-  }[p] || p;
+function personaLabel(p) {
+  const s = t(`persona.${p}`);
+  return s === `persona.${p}` ? p : s;
 }
 
 function kindIcon(name) {
@@ -605,7 +576,7 @@ function renderStaged() {
     const rm = document.createElement('button');
     rm.type = 'button';
     rm.className = 'chip-x';
-    rm.setAttribute('aria-label', `${f.name} を外す`);
+    rm.setAttribute('aria-label', t('composer.remove', { name: f.name }));
     rm.textContent = '×';
     rm.addEventListener('click', () => { staged.splice(i, 1); renderStaged(); syncSendLabel(); });
     li.appendChild(rm);
@@ -625,7 +596,9 @@ function addStaged(files) {
 }
 
 function syncSendLabel() {
-  sendBtn.textContent = staged.length ? `${staged.length} 件を渡す` : '送信';
+  sendBtn.textContent = staged.length
+    ? t('composer.sendFiles', { n: staged.length })
+    : t('composer.send');
 }
 
 form.addEventListener('submit', (e) => {
@@ -683,8 +656,26 @@ window.addEventListener('drop', (e) => {
   if (e.dataTransfer && e.dataTransfer.files.length) addStaged([...e.dataTransfer.files]);
 });
 
+/* ------------------------------------------------------------ 言語の切替
+ *
+ * 既に生成済みのカリキュラムは、作られた時点の言語のまま残す。
+ * 遡って訳し直すのは翻訳ではなく再生成であり、学習者が積み上げた状態を
+ * 勝手に作り直すことになるため。切り替え後の応答から新しい言語になる。
+ */
+
+document.getElementById('lang').addEventListener('click', () => {
+  setLang(currentLang() === 'ja' ? 'en' : 'ja');
+  applyStaticStrings();
+  syncSendLabel();
+  renderStaged();
+  connBadge.textContent = connBadge.classList.contains('conn-on')
+    ? t('conn.subscribed') : t('conn.connecting');
+  if (lastView) { firstPaint = true; render(lastView); }
+  addMsg('agent', { text: t('chat.langSwitched') });
+});
+
 document.getElementById('reset').addEventListener('click', async () => {
-  if (!confirm('カリキュラムと会話を消して、最初からやり直しますか？')) return;
+  if (!confirm(t('reset.confirm'))) return;
   setBusy(true);
   try {
     await fetch(`/api/curricula/${CID}`, { method: 'DELETE' });
@@ -754,7 +745,7 @@ function fitLines(str, maxWidth, maxLines, cls) {
 }
 
 function drawLines(parent, lines, cls, x, y, lineHeight) {
-  const t = el('text', { class: cls, x, y }, parent);
+  const textEl = el('text', { class: cls, x, y }, parent);
   lines.forEach((line, i) => {
     const span = document.createElementNS(SVG_NS, 'tspan');
     span.setAttribute('x', x);
@@ -822,7 +813,7 @@ function render(view) {
 
   const hasNodes = view.nodes.length > 0;
   document.getElementById('cur-title').textContent =
-    hasNodes ? (view.title || '(無題)') : 'まだカリキュラムはありません';
+    hasNodes ? (view.title || t('stage.untitled')) : t('stage.noCurriculum');
   document.getElementById('cur-goal').textContent = hasNodes ? (view.goal || '') : '';
 
   const mainNodes = view.nodes.filter(n => !n.is_reference);
@@ -877,7 +868,7 @@ function render(view) {
     const y = refY - REF_GAP / 2;
     el('line', { class: 'lane-rule', x1: PAD, y1: y, x2: width - PAD, y2: y }, svg);
     el('text', { class: 'lane-label', x: PAD, y: y - 9 }, svg)
-      .textContent = '参照資料（必須経路から外れたもの）';
+      .textContent = t('lane.reference');
   }
 
   const gEdges = el('g', {}, svg);
@@ -923,9 +914,10 @@ function render(view) {
               'node-title', PAD_X, 27, 17);
 
     const hasVideo = !!(videoState[n.id] && videoState[n.id].available);
-    const metaFull = [NODE_TYPE_JA[n.type] || n.type,
-                      DIFFICULTY_JA[n.difficulty] || n.difficulty,
-                      n.minutes ? `${n.minutes}分` : null].filter(Boolean).join(' · ');
+    const metaFull = [nodeTypeLabel(n.type),
+                      difficultyLabel(n.difficulty),
+                      n.minutes ? `${n.minutes}${t('count.minutes')}` : null]
+                     .filter(Boolean).join(' · ');
     const metaW = NODE_W - PAD_X * 2 - (hasVideo ? 30 : 0);
     drawLines(g, fitLines(metaFull, metaW, 1, 'node-meta'), 'node-meta', PAD_X, NODE_H - 16, 0);
 
@@ -937,7 +929,7 @@ function render(view) {
         class: 'play-tri',
         d: `M ${cx - 3.5} ${cy - 5} L ${cx + 5} ${cy} L ${cx - 3.5} ${cy + 5} Z`,
       }, btn);
-      el('title', {}, btn).textContent = '概念解説動画を再生';
+      el('title', {}, btn).textContent = t('video.play');
       btn.style.cursor = 'pointer';
       btn.addEventListener('click', (ev) => { ev.stopPropagation(); openVideo(n); });
     }
@@ -967,12 +959,13 @@ function renderLegend(view) {
   legendBox.innerHTML = '';
   if (!view.nodes.length) return;
 
+  // ループ変数を t にしない。翻訳関数 t() を覆い隠してしまう。
   const types = [...new Set(view.nodes.filter(n => !n.is_reference).map(n => n.type))];
-  for (const t of types) {
+  for (const ty of types) {
     const s = document.createElement('span');
     s.innerHTML = `<i class="sw"></i>`;
-    s.querySelector('.sw').style.background = `var(--t-${t})`;
-    s.appendChild(document.createTextNode(NODE_TYPE_JA[t] || t));
+    s.querySelector('.sw').style.background = `var(--t-${ty})`;
+    s.appendChild(document.createTextNode(nodeTypeLabel(ty)));
     legendBox.appendChild(s);
   }
   if (view.nodes.some(n => n.is_reference)) {
@@ -981,12 +974,12 @@ function renderLegend(view) {
     legendBox.appendChild(sep);
     const s = document.createElement('span');
     s.innerHTML = `<i class="sw is-ref"></i>`;
-    s.appendChild(document.createTextNode('参照資料'));
+    s.appendChild(document.createTextNode(t('legend.reference')));
     legendBox.appendChild(s);
   }
   const hint = document.createElement('span');
   hint.className = 'legend-hint';
-  hint.textContent = 'ステップをクリックすると詳細が見られます';
+  hint.textContent = t('legend.hint');
   legendBox.appendChild(hint);
 }
 
@@ -1027,17 +1020,17 @@ function openDetail(node, byId) {
     head.innerHTML = `<div><h3></h3><p class="ov-meta"></p></div>`;
     head.querySelector('h3').textContent = node.title;
     head.querySelector('.ov-meta').textContent = [
-      NODE_TYPE_JA[node.type] || node.type,
-      DIFFICULTY_JA[node.difficulty] || node.difficulty,
-      node.minutes ? `${node.minutes}分` : null,
-      node.is_reference ? '参照資料（必須経路外）' : null,
-      node.order ? `推奨着手順 ${node.order} 番目` : null,
+      nodeTypeLabel(node.type),
+      difficultyLabel(node.difficulty),
+      node.minutes ? `${node.minutes}${t('count.minutes')}` : null,
+      node.is_reference ? t('detail.referenceOnly') : null,
+      node.order ? t('detail.order', {n: node.order}) : null,
     ].filter(Boolean).join(' · ');
 
     const btn = document.createElement('button');
     btn.className = 'btn-ghost';
     btn.type = 'button';
-    btn.textContent = '閉じる';
+    btn.textContent = t('detail.close');
     btn.addEventListener('click', close);
     head.appendChild(btn);
     box.appendChild(head);
@@ -1055,7 +1048,7 @@ function openDetail(node, byId) {
     // 前提条件は node_id ではなくタイトルで見せる。IDのままでは人が読めない。
     const h = document.createElement('p');
     h.className = 'ov-label';
-    h.textContent = 'これを始める前に終えておくステップ';
+    h.textContent = t('detail.prereqLabel');
     body.appendChild(h);
 
     const ul = document.createElement('ul');
@@ -1064,7 +1057,7 @@ function openDetail(node, byId) {
     if (!prereqs.length) {
       const li = document.createElement('li');
       li.className = 'none';
-      li.textContent = 'なし（いつでも始められます）';
+      li.textContent = t('detail.noPrereq');
       ul.appendChild(li);
     } else {
       for (const p of prereqs) {
@@ -1079,7 +1072,7 @@ function openDetail(node, byId) {
       const v = document.createElement('button');
       v.className = 'btn-primary';
       v.type = 'button';
-      v.textContent = '概念解説動画を見る';
+      v.textContent = t('detail.watchVideo');
       v.addEventListener('click', () => { close(); openVideo(node); });
       body.appendChild(v);
     }
@@ -1098,7 +1091,7 @@ function openVideo(node) {
     const btn = document.createElement('button');
     btn.className = 'btn-ghost';
     btn.type = 'button';
-    btn.textContent = '閉じる';
+    btn.textContent = t('detail.close');
     btn.addEventListener('click', close);
     head.appendChild(btn);
     box.appendChild(head);
@@ -1113,7 +1106,7 @@ function openVideo(node) {
 
     const foot = document.createElement('p');
     foot.className = 'ov-foot';
-    foot.textContent = 'Veo が生成した概念解説アニメーション';
+    foot.textContent = t('video.caption');
     box.appendChild(foot);
   });
 }
@@ -1132,7 +1125,7 @@ async function refreshVideoState() {
 function connect() {
   const es = new EventSource(`/api/curricula/${CID}/stream`);
   es.onopen = () => {
-    connBadge.textContent = 'Firestore 購読中';
+    connBadge.textContent = t('conn.subscribed');
     connBadge.className = 'conn conn-on';
   };
   es.onmessage = (ev) => {
@@ -1141,7 +1134,7 @@ function connect() {
     render(view);
   };
   es.onerror = () => {
-    connBadge.textContent = '再接続中…';
+    connBadge.textContent = t('conn.reconnecting');
     connBadge.className = 'conn conn-off';
   };
 }
@@ -1151,6 +1144,9 @@ function connect() {
    =================================================================== */
 
 (async function boot() {
+  document.documentElement.setAttribute('lang', currentLang());
+  applyStaticStrings();
+  syncSendLabel();
   await refreshVideoState();
   let view = null;
   try {
@@ -1167,3 +1163,8 @@ function connect() {
   }
   connect();
 })();
+
+
+
+
+

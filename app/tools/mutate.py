@@ -27,7 +27,7 @@ from functools import lru_cache
 from google import genai
 from google.genai import types
 
-from app import graph
+from app import graph, i18n
 from app.config import settings
 from app.firestore_client import (
     get_curriculum,
@@ -307,12 +307,15 @@ def _generate(prompt: str) -> MutationPatch:
     return MutationPatch.model_validate_json(response.text)
 
 
-def mutate_graph(curriculum_id: str, user_utterance: str) -> MutationResult:
+def mutate_graph(
+    curriculum_id: str, user_utterance: str, lang: str = i18n.DEFAULT
+) -> MutationResult:
     """学習者の発話を起点に DAG を実際に書き換える。
 
     Args:
         curriculum_id: 対象カリキュラムのID。
         user_utterance: ミューテーションの契機となった学習者の発話。
+        lang: 出力言語（ja / en）。新設ノード名と変更理由がこの言語で生成される。
 
     Returns:
         MutationResult。mutated が False のとき Firestore は一切変更されていない。
@@ -322,7 +325,10 @@ def mutate_graph(curriculum_id: str, user_utterance: str) -> MutationResult:
         raise ValueError(f"カリキュラム {curriculum_id} にノードがありません")
 
     current_ids = {n.node_id for n in current}
-    prompt = PROMPT % {"graph": _render_graph(current), "utterance": user_utterance}
+    prompt = (
+        PROMPT % {"graph": _render_graph(current), "utterance": user_utterance}
+        + i18n.output_directive(lang)
+    )
 
     def check(p: MutationPatch) -> tuple[list[str], list[CurriculumNode], set[str]]:
         """形式検査 → 適用 → 合成後グラフの検査。"""

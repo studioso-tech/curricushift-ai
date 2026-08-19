@@ -1,0 +1,285 @@
+/* CurricuShift AI — 画面の言語切替
+ *
+ * UI の文言だけでなく、エージェントが生成する内容（逆質問、ノード名、変更理由）も
+ * 選択言語で出す必要がある。lang は各APIへ送られ、サーバー側のプロンプトに
+ * 出力言語の指示として乗る（app/i18n.py）。
+ *
+ * 既に生成済みのカリキュラムは、作られた時点の言語のまま残る。
+ * 切り替えても遡って翻訳はしない（翻訳ではなく再生成になるため、
+ * 学習者が積み上げた状態を勝手に作り直すことになる）。
+ */
+
+const STRINGS = {
+  ja: {
+    'lang.other': 'EN',
+    'lang.switchTitle': 'Switch to English',
+
+    'top.reset': '最初から',
+    'conn.connecting': '接続中…',
+    'conn.subscribed': 'Firestore 購読中',
+    'conn.reconnecting': '再接続中…',
+
+    'stage.noCurriculum': 'まだカリキュラムはありません',
+    'stage.emptyBig': '右の会話から始めてください',
+    'stage.emptyDim': '手元の資料を渡すと、ここに学習の地図ができます。',
+    'stage.untitled': '（無題）',
+
+    'count.steps': 'ステップ',
+    'count.refs': '参照資料',
+    'count.minutes': '分',
+
+    'legend.reference': '参照資料',
+    'legend.hint': 'ステップをクリックすると詳細が見られます',
+    'lane.reference': '参照資料（必須経路から外れたもの）',
+
+    'composer.placeholder': 'メッセージを入力、または資料を添付',
+    'composer.attach': '資料を添付',
+    'composer.send': '送信',
+    'composer.sendFiles': '{n} 件を渡す',
+    'composer.remove': '{name} を外す',
+
+    'drop.main': 'ここに資料を落としてください',
+    'drop.sub': 'PDF / 画像 / 音声 / テキスト、混ざっていて構いません',
+
+    'chat.greet':
+      'こんにちは。学習カリキュラムを一緒に作るパートナーです。\n'
+      + 'まず、手元にある資料をまとめて渡してください。'
+      + '講義PDF、走り書きのメモ、撮っただけの板書写真、聞き返していない音声メモ。'
+      + '整理されていなくて構いません。散らかったままの方が、むしろ手がかりが多く残っています。',
+    'chat.recap':
+      '「{title}」の続きですね。\n'
+      + '学習中に感じたことを何でも書いてください。'
+      + '難しすぎる、もう知っている、締切ができた——そう伝えてもらえれば、'
+      + '左の地図そのものを組み替えます。',
+    'chat.afterBuild': '進めながら、感じたことをそのまま書いてください。地図の方を作り変えます。',
+    'chat.builtAs': '「{title}」として組みました。左の地図をご覧ください。\n\n{rationale}',
+    'chat.myMaterials': 'これが手元にある資料です。',
+    'chat.readCount': '{n} 件の資料を読みました。',
+    'chat.findingHead': '語彙が違うので検索では結びつかない箇所が見つかりました。',
+    'chat.needMaterials': 'まだカリキュラムがありません。先に資料を渡してください（クリップから添付できます）。',
+    'chat.langSwitched': '表示言語を日本語に切り替えました。ここから先の応答は日本語で行います。',
+
+    'chat.dropInviteMain': '資料をここに落とす、またはクリックして選ぶ',
+    'chat.dropInviteSub': 'PDF / 画像 / 音声 / テキスト、混ざっていて構いません',
+
+    'think.ingest': '資料を横断して読んでいます。要約ではなく、資料どうしの関係を探しています…',
+    'think.build': 'あなたの答えに合わせて、学習の順序を組み立てています…',
+    'think.mutate': '地図を組み替えるべきか考えています…',
+
+    'err.ingest': '資料の読み込みに失敗しました。もう一度試してください。',
+    'err.build': 'カリキュラムの生成に失敗しました。',
+    'err.chat': '処理に失敗しました。',
+    'err.network': '通信に失敗しました: {e}',
+
+    'tag.steps': '{n} ステップ',
+    'tag.persona': '傾向: {p}',
+    'tag.stepChange': '{a} → {b} ステップ',
+    'tag.changed': '{n} 箇所を更新',
+    'tag.noChange': '構造は変えていません',
+
+    'quick.tooHard': 'この章は難しすぎる',
+    'quick.known': 'ここはもう知っている',
+    'quick.deadline': '締切ができた',
+    'quick.goalShift': '目的が変わった',
+    'quick.tooHard.say': '今の理論のところ、分量が重くて心が折れそうです。もっと噛み砕いてほしい。',
+    'quick.known.say': 'その分野は仕事で毎日扱っているので、説明は不要です。',
+    'quick.deadline.say': '来週までに間に合わせないといけなくなりました。',
+    'quick.goalShift.say': '理論の深掘りはいいので、人に説明する練習を早めにやりたいです。',
+
+    'diff.kicker': 'STRUCTURE CHANGED',
+    'diff.close': '閉じる',
+    'diff.more': 'ほか {n} 件',
+    'diff.steps': '{n} ステップ',
+
+    'detail.prereqLabel': 'これを始める前に終えておくステップ',
+    'detail.noPrereq': 'なし（いつでも始められます）',
+    'detail.watchVideo': '概念解説動画を見る',
+    'detail.close': '閉じる',
+    'detail.referenceOnly': '参照資料（必須経路外）',
+    'detail.order': '推奨着手順 {n} 番目',
+    'video.caption': 'Veo が生成した概念解説アニメーション',
+    'video.play': '概念解説動画を再生',
+
+    'reset.confirm': 'カリキュラムと会話を消して、最初からやり直しますか？',
+
+    'type.concept': '直感的理解',
+    'type.theory': '理論',
+    'type.hands_on': '実践',
+    'type.project': '統合課題',
+    'type.application': '応用',
+    'type.quiz': '確認',
+
+    'diff.easy': 'やさしい',
+    'diff.medium': 'ふつう',
+    'diff.hard': '手ごわい',
+
+    'mut.NODE_SPLIT': 'ステップを分割しました',
+    'mut.PREREQ_REWIRE': '順序をつなぎ替えました',
+    'mut.DEMOTE_TO_REFERENCE': '必須経路から外しました',
+    'mut.PROMOTE_PRIORITY': '優先順位を繰り上げました',
+    'mut.NO_CHANGE': '構造は変えていません',
+
+    'persona.practice_first': '手を動かしてから理解する',
+    'persona.theory_first': '原理を押さえてから進む',
+    'persona.visual': '図解で理解する',
+    'persona.teaching_oriented': '人に説明することを前提に学ぶ',
+    'persona.unknown': '未判定',
+  },
+
+  en: {
+    'lang.other': '日本語',
+    'lang.switchTitle': '日本語に切り替える',
+
+    'top.reset': 'Start over',
+    'conn.connecting': 'Connecting…',
+    'conn.subscribed': 'Firestore live',
+    'conn.reconnecting': 'Reconnecting…',
+
+    'stage.noCurriculum': 'No curriculum yet',
+    'stage.emptyBig': 'Start from the conversation on the right',
+    'stage.emptyDim': 'Hand over your materials and your learning map appears here.',
+    'stage.untitled': '(untitled)',
+
+    'count.steps': 'steps',
+    'count.refs': 'reference',
+    'count.minutes': 'min',
+
+    'legend.reference': 'reference',
+    'legend.hint': 'Click a step to see its detail',
+    'lane.reference': 'Reference material (off the required path)',
+
+    'composer.placeholder': 'Type a message, or attach your materials',
+    'composer.attach': 'Attach materials',
+    'composer.send': 'Send',
+    'composer.sendFiles': 'Hand over {n}',
+    'composer.remove': 'Remove {name}',
+
+    'drop.main': 'Drop your materials here',
+    'drop.sub': 'PDF / images / audio / text — mixed formats are fine',
+
+    'chat.greet':
+      "Hello. I'm your partner for building a learning curriculum.\n"
+      + 'Start by handing me whatever you have: lecture PDFs, scribbled notes, '
+      + 'photos of a whiteboard you never revisited, voice memos you never played back. '
+      + "It doesn't need to be organized. Messy material leaves more clues, not fewer.",
+    'chat.recap':
+      'Picking up "{title}".\n'
+      + 'Tell me anything you notice while you study. Too hard, already know this, '
+      + 'a deadline just landed — say so, and I will rebuild the map on the left.',
+    'chat.afterBuild': 'As you go, just say what you notice. I will reshape the map.',
+    'chat.builtAs': 'Built it as "{title}". Take a look at the map on the left.\n\n{rationale}',
+    'chat.myMaterials': 'Here is what I have.',
+    'chat.readCount': 'I read {n} materials.',
+    'chat.findingHead': 'I found places that search would never connect, because the vocabulary differs.',
+    'chat.needMaterials': 'There is no curriculum yet. Hand me your materials first (use the clip button).',
+    'chat.langSwitched': 'Switched to English. I will respond in English from here.',
+
+    'chat.dropInviteMain': 'Drop materials here, or click to choose',
+    'chat.dropInviteSub': 'PDF / images / audio / text — mixed formats are fine',
+
+    'think.ingest': 'Reading across your materials. Not summarizing them — looking for how they relate…',
+    'think.build': 'Shaping the learning order around your answer…',
+    'think.mutate': 'Deciding whether the map should change…',
+
+    'err.ingest': 'Could not read the materials. Please try again.',
+    'err.build': 'Could not build the curriculum.',
+    'err.chat': 'Something went wrong.',
+    'err.network': 'Network error: {e}',
+
+    'tag.steps': '{n} steps',
+    'tag.persona': 'style: {p}',
+    'tag.stepChange': '{a} → {b} steps',
+    'tag.changed': '{n} updated',
+    'tag.noChange': 'structure unchanged',
+
+    'quick.tooHard': 'This part is too hard',
+    'quick.known': 'I already know this',
+    'quick.deadline': 'A deadline came up',
+    'quick.goalShift': 'My goal changed',
+    'quick.tooHard.say': 'This theory section is too heavy and I am about to give up. Please break it down.',
+    'quick.known.say': 'I work with this every day, so I do not need it explained.',
+    'quick.deadline.say': 'I now have to be ready by next week.',
+    'quick.goalShift.say': 'Skip the deep theory — I want to practice explaining this to other people sooner.',
+
+    'diff.kicker': 'STRUCTURE CHANGED',
+    'diff.close': 'Dismiss',
+    'diff.more': '{n} more',
+    'diff.steps': '{n} steps',
+
+    'detail.prereqLabel': 'Finish these before starting this step',
+    'detail.noPrereq': 'None — you can start anytime',
+    'detail.watchVideo': 'Watch the concept animation',
+    'detail.close': 'Close',
+    'detail.referenceOnly': 'reference only (off the required path)',
+    'detail.order': 'recommended order: {n}',
+    'video.caption': 'Concept animation generated by Veo',
+    'video.play': 'Play the concept animation',
+
+    'reset.confirm': 'Delete the curriculum and this conversation, and start over?',
+
+    'type.concept': 'intuition',
+    'type.theory': 'theory',
+    'type.hands_on': 'hands-on',
+    'type.project': 'project',
+    'type.application': 'application',
+    'type.quiz': 'check',
+
+    'diff.easy': 'easy',
+    'diff.medium': 'medium',
+    'diff.hard': 'hard',
+
+    'mut.NODE_SPLIT': 'Split into smaller steps',
+    'mut.PREREQ_REWIRE': 'Rewired the order',
+    'mut.DEMOTE_TO_REFERENCE': 'Moved off the required path',
+    'mut.PROMOTE_PRIORITY': 'Moved up in priority',
+    'mut.NO_CHANGE': 'Structure unchanged',
+
+    'persona.practice_first': 'does first, understands after',
+    'persona.theory_first': 'grounds in principles first',
+    'persona.visual': 'learns through diagrams',
+    'persona.teaching_oriented': 'learns in order to teach',
+    'persona.unknown': 'not yet determined',
+  },
+};
+
+function detectLang() {
+  const saved = localStorage.getItem('curricushift.lang');
+  if (saved && STRINGS[saved]) return saved;
+  return (navigator.language || 'en').toLowerCase().startsWith('ja') ? 'ja' : 'en';
+}
+
+let LANG = detectLang();
+
+function currentLang() { return LANG; }
+
+function setLang(next) {
+  if (!STRINGS[next]) return;
+  LANG = next;
+  localStorage.setItem('curricushift.lang', next);
+  document.documentElement.setAttribute('lang', next);
+}
+
+/** {name} 形式の差し込みに対応した文言取得。 */
+function t(key, vars) {
+  let s = STRINGS[LANG][key];
+  if (s === undefined) s = STRINGS.ja[key];
+  if (s === undefined) return key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(v);
+  }
+  return s;
+}
+
+/** data-i18n / data-i18n-attr が付いた静的要素を貼り替える。 */
+function applyStaticStrings(root = document) {
+  root.querySelectorAll('[data-i18n]').forEach(el => {
+    el.textContent = t(el.getAttribute('data-i18n'));
+  });
+  root.querySelectorAll('[data-i18n-attr]').forEach(el => {
+    // "placeholder:composer.placeholder,title:composer.attach" の形式
+    for (const pair of el.getAttribute('data-i18n-attr').split(',')) {
+      const [attr, key] = pair.split(':');
+      if (attr && key) el.setAttribute(attr.trim(), t(key.trim()));
+    }
+  });
+}

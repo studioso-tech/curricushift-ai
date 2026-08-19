@@ -19,6 +19,7 @@ from functools import lru_cache
 from google import genai
 from google.genai import types
 
+from app import i18n
 from app.config import settings
 from app.schemas import IngestResult, ProbeResult
 
@@ -76,17 +77,18 @@ def _client() -> genai.Client:
     )
 
 
-def socratic_probe(ingest_result: IngestResult) -> ProbeResult:
+def socratic_probe(ingest_result: IngestResult, lang: str = i18n.DEFAULT) -> ProbeResult:
     """資料の分析結果をもとに、前提知識・目的を引き出す逆質問を生成する。
 
     Args:
         ingest_result: ingest_multimodal の返り値。
+        lang: 出力言語（ja / en）。
 
     Returns:
         ProbeResult。質問は最大 2 件で、それぞれ資料上の根拠を持つ。
     """
     analysis = ingest_result.model_dump_json(indent=2, exclude_none=True)
-    prompt = PROMPT % {"max": MAX_QUESTIONS, "analysis": analysis}
+    prompt = PROMPT % {"max": MAX_QUESTIONS, "analysis": analysis} + i18n.output_directive(lang)
 
     response = _client().models.generate_content(
         model=settings.gemini_model,

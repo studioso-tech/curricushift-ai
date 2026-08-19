@@ -20,8 +20,10 @@
     </div>
   </div>
   <div class="topbar-meta">
-    <span id="conn" class="conn conn-off">接続中…</span>
-    <button id="reset" class="btn-ghost" type="button">最初から</button>
+    <span id="conn" class="conn conn-off" data-i18n="conn.connecting">接続中…</span>
+    <button id="lang" class="lang-btn" type="button" data-i18n="lang.other"
+            data-i18n-attr="title:lang.switchTitle">EN</button>
+    <button id="reset" class="btn-ghost" type="button" data-i18n="top.reset">最初から</button>
   </div>
 </header>
 
@@ -31,21 +33,21 @@
   <section class="stage">
     <div class="stage-head">
       <div class="stage-title">
-        <h2 id="cur-title">まだカリキュラムはありません</h2>
+        <h2 id="cur-title" data-i18n="stage.noCurriculum">まだカリキュラムはありません</h2>
         <p id="cur-goal" class="goal"></p>
       </div>
       <div id="counters" class="counters hidden">
-        <span><b id="count-main">0</b><i>ステップ</i></span>
-        <span id="ref-counter"><b id="count-ref">0</b><i>参照資料</i></span>
-        <span><b id="count-min">0</b><i>分</i></span>
+        <span><b id="count-main">0</b><i data-i18n="count.steps">ステップ</i></span>
+        <span id="ref-counter"><b id="count-ref">0</b><i data-i18n="count.refs">参照資料</i></span>
+        <span><b id="count-min">0</b><i data-i18n="count.minutes">分</i></span>
       </div>
     </div>
 
     <div class="canvas-wrap">
       <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
       <div id="stage-empty" class="stage-empty">
-        <p class="big">右の会話から始めてください</p>
-        <p class="dim">手元の資料を渡すと、ここに学習の地図ができます。</p>
+        <p class="big" data-i18n="stage.emptyBig">右の会話から始めてください</p>
+        <p class="dim" data-i18n="stage.emptyDim">手元の資料を渡すと、ここに学習の地図ができます。</p>
       </div>
       <!-- 変異が起きた瞬間だけ、何がどう変わったかを地図の上で語る -->
       <div id="diff" class="diff hidden"></div>
@@ -63,15 +65,17 @@
       <ul id="staged" class="staged hidden"></ul>
 
       <div class="composer-row">
-        <button id="attach" class="attach-btn" type="button" title="資料を添付" aria-label="資料を添付">
+        <button id="attach" class="attach-btn" type="button"
+                data-i18n-attr="title:composer.attach,aria-label:composer.attach">
           <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor"
                stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
             <path d="M14.5 6.5 8.2 12.8a2.1 2.1 0 0 0 3 3l6.1-6.1a3.9 3.9 0 0 0-5.5-5.5L5.4 10.6a5.6 5.6 0 0 0 8 8l5.1-5.1"/>
           </svg>
         </button>
         <input id="picker" type="file" multiple hidden>
-        <textarea id="input" rows="1" placeholder="メッセージを入力、または資料を添付"></textarea>
-        <button id="send" class="send-btn" type="submit" title="送信">送信</button>
+        <textarea id="input" rows="1" data-i18n-attr="placeholder:composer.placeholder"
+                  placeholder="メッセージを入力、または資料を添付"></textarea>
+        <button id="send" class="send-btn" type="submit" data-i18n="composer.send">送信</button>
       </div>
     </form>
   </aside>
@@ -82,11 +86,12 @@
 <div id="dropveil" class="dropveil hidden">
   <div class="dropveil-inner">
     <span class="dropveil-icon"></span>
-    <p>ここに資料を落としてください</p>
-    <p class="dim">PDF / 画像 / 音声 / テキスト、混ざっていて構いません</p>
+    <p data-i18n="drop.main">ここに資料を落としてください</p>
+    <p class="dim" data-i18n="drop.sub">PDF / 画像 / 音声 / テキスト、混ざっていて構いません</p>
   </div>
 </div>
 
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

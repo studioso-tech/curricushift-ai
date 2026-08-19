@@ -32,7 +32,7 @@ from app import local_tls
 # Google のクライアントを import する前に呼ぶ必要がある
 local_tls.apply()
 
-from app import i18n  # noqa: E402
+from app import i18n, knowledge  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.firestore_client import (  # noqa: E402
     curriculum_ref,
@@ -41,6 +41,7 @@ from app.firestore_client import (  # noqa: E402
     nodes_ref,
     save_curriculum,
     save_nodes,
+    save_user,
 )
 from app.graph_view import build_view  # noqa: E402
 from app.schemas import (  # noqa: E402
@@ -48,8 +49,10 @@ from app.schemas import (  # noqa: E402
     CurriculumStatus,
     IngestResult,
     QAPair,
+    UserProfile,
 )
 from app.tools.mutate import mutate_graph  # noqa: E402
+from app.tools.slots import analyze_slots  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -216,6 +219,54 @@ def _ingest_state_ref(curriculum_id: str):
     return curriculum_ref(curriculum_id).collection("state").document("ingest")
 
 
+def _index_evidence(curriculum_id: str, result) -> int:
+    """取り込み結果をベクトル索引へ流し込む。
+
+    索引の対象は「資料からの引用（evidence の quote）」と「クラスタの要約」。
+    どちらも出どころが分かる短文なので、後から「あなたの資料のここ」と
+    示すのに使える。生の資料本文をそのまま入れないのは、
+    画像・音声には本文が無く、扱いが揃わないため。
+
+    埋め込みは1件ずつの API 呼び出しになるので、件数の上限を設ける。
+    ここを無制限にすると取り込みが目に見えて遅くなる。
+    """
+    from app import retrieval
+
+    MAX_CHUNKS = 40
+    seen: set[str] = set()
+    chunks: list[retrieval.Chunk] = []
+
+    def add(text: str, source_id: str, locator: str) -> None:
+        text = (text or "").strip()
+        if len(text) < 12 or text in seen or len(chunks) >= MAX_CHUNKS:
+            return
+        seen.add(text)
+        chunks.append(
+            retrieval.Chunk(
+                chunk_id=f"c{len(chunks):03d}",
+                text=text,
+                source_id=source_id or "unknown",
+                locator=locator or "",
+            )
+        )
+
+    for cluster in result.clusters:
+        add(f"{cluster.title}\n{cluster.summary}", "cluster", cluster.cluster_id)
+        for e in cluster.evidence:
+            add(e.quote, e.source_id, e.locator)
+    for x in result.cross_references:
+        add(x.left.quote, x.left.source_id, x.left.locator)
+        add(x.right.quote, x.right.source_id, x.right.locator)
+
+    if not chunks:
+        return 0
+    try:
+        return retrieval.index_chunks(curriculum_id, chunks)
+    except Exception as exc:  # 索引が作れなくても本体は動くべき
+        logging.getLogger("curricushift").warning("ベクトル索引の構築に失敗: %s", exc)
+        return 0
+
+
 @app.post("/api/curricula/{curriculum_id}/ingest")
 async def ingest(
     curriculum_id: str,
@@ -248,7 +299,24 @@ async def ingest(
 
         lang = i18n.normalize(lang)
         result = ingest_multimodal(paths, lang=lang)
-        probe = socratic_probe(result, lang=lang)
+
+        # --- 第3層（知識層）を構築する ---------------------------------
+        # 語彙の対応関係を使い捨てにせず辞書として残す。
+        # これがあると以後の生成が「学習者自身の言葉」で書かれる。
+        book = knowledge.build_vocabulary(result)
+        knowledge.save_vocabulary(curriculum_id, book)
+
+        # 資料から読み取れる範囲でスロットを埋める。埋まらなかった項目を
+        # 逆質問で狙う。ラチェットで統合し、後の分析で空に戻らないようにする。
+        slots = knowledge.load_slots(curriculum_id).merge(
+            analyze_slots(result, [], lang=lang)
+        )
+        knowledge.save_slots(curriculum_id, slots)
+
+        # 根拠を引き当てられるようにベクトル索引を作る。
+        indexed = _index_evidence(curriculum_id, result)
+
+        probe = socratic_probe(result, lang=lang, slots=slots)
 
         # 取り込み結果を Firestore に置いて、次のリクエストで拾えるようにする。
         # Cloud Run はリクエストごとに別インスタンスになりうるため、
@@ -276,6 +344,12 @@ async def ingest(
             "curriculum_id": curriculum_id,
             "source_count": len(paths),
             "clusters": len(result.clusters),
+            "vocabulary_entries": len(book.entries),
+            "indexed_chunks": indexed,
+            "slots_filled": [k for k in ("goal", "outcome", "prior_level",
+                                         "time_budget", "deadline")
+                             if getattr(slots, k)],
+            "slots_missing": slots.missing(),
             "cross_references": [
                 {
                     "relation": x.relation,
@@ -321,13 +395,36 @@ def build(curriculum_id: str, body: BuildRequest) -> dict:
             detail="先に資料を取り込んでください（/ingest）",
         )
 
+    lang = i18n.normalize(body.lang)
     ingest_result = IngestResult(**data["result"])
     qa = [QAPair(question=a.get("question", ""), answer=a.get("answer", "")) for a in body.answers]
 
-    plan = build_initial_curriculum(ingest_result, qa, lang=i18n.normalize(body.lang))
+    # 回答を受けてスロットを取り直す。ラチェットで統合するので、
+    # 分類器が再解釈して空を返しても、一度埋まった項目は消えない。
+    slots = knowledge.load_slots(curriculum_id).merge(
+        analyze_slots(ingest_result, qa, lang=lang)
+    )
+    knowledge.save_slots(curriculum_id, slots)
+
+    book = knowledge.load_vocabulary(curriculum_id)
+
+    plan = build_initial_curriculum(
+        ingest_result, qa, lang=lang, vocabulary=book, slots=slots
+    )
     _, nodes = persist_curriculum(
         plan, owner_uid="demo_user", curriculum_id=curriculum_id
     )
+
+    # プロンプトへの供給だけでは適用率が100%にならないので、
+    # 生成後にコード側で学習者自身の言葉を結びつける。
+    anchored = knowledge.anchor_nodes(nodes, book)
+    if anchored:
+        save_nodes(curriculum_id, nodes)
+
+    # 判定した persona を保存して、以後のミューテーションに効かせる。
+    # 保存するだけで使わないなら判定する意味がない。
+    save_user(UserProfile(uid="demo_user", learning_persona=plan.persona,
+                          known_domains=slots.known_domains))
 
     return {
         "curriculum_id": curriculum_id,
@@ -336,6 +433,100 @@ def build(curriculum_id: str, body: BuildRequest) -> dict:
         "persona": plan.persona.value,
         "ordering_rationale": plan.ordering_rationale,
         "node_count": len(nodes),
+        "anchored_nodes": anchored,
+        "slots_missing": slots.missing(),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 理解度クイズ（出題 Gemini / 採点 Gemma）
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/quiz")
+def get_quiz(curriculum_id: str, node_id: str, lang: str = i18n.DEFAULT) -> dict:
+    """ノードの理解度確認クイズを出す。"""
+    from app.tools.quiz import generate_quiz
+
+    node = next((n for n in list_nodes(curriculum_id) if n.node_id == node_id), None)
+    if node is None:
+        raise HTTPException(status_code=404, detail=f"ノード {node_id} が見つかりません")
+
+    quiz = generate_quiz(node, lang=i18n.normalize(lang))
+    # expected_points は答え合わせの基準なので学習者には返さない。
+    # 返すと画面のソースを見れば答えが分かってしまう。
+    return {
+        "node_id": quiz.node_id,
+        "node_title": node.title,
+        "questions": [{"id": q.question_id, "text": q.text} for q in quiz.questions],
+    }
+
+
+class GradeRequest(BaseModel):
+    question_text: str
+    answer: str
+    lang: str = i18n.DEFAULT
+
+
+@app.post("/api/curricula/{curriculum_id}/nodes/{node_id}/grade")
+def post_grade(curriculum_id: str, node_id: str, body: GradeRequest) -> dict:
+    """答えを採点する。
+
+    出題時の expected_points をサーバー側に保持していないため、
+    採点のたびに設問を作り直して基準を得る。デモの範囲では十分だが、
+    本番運用では出題結果を保存して引き当てるべき（要点が毎回変わるため）。
+    """
+    from app.tools.quiz import generate_quiz, grade
+
+    node = next((n for n in list_nodes(curriculum_id) if n.node_id == node_id), None)
+    if node is None:
+        raise HTTPException(status_code=404, detail=f"ノード {node_id} が見つかりません")
+
+    lang = i18n.normalize(body.lang)
+    quiz = generate_quiz(node, lang=lang)
+    question = next(
+        (q for q in quiz.questions if q.text == body.question_text), quiz.questions[0]
+    )
+    result = grade(question, body.answer, lang=lang)
+    return result.model_dump(mode="json")
+
+
+# ---------------------------------------------------------------------------
+# ノードの根拠（ベクトル検索）
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/evidence")
+def get_evidence(curriculum_id: str, node_id: str, limit: int = 3) -> dict:
+    """このノードの根拠になりそうな、学習者の資料上の箇所を返す。
+
+    第3層（知識層）の出口。ノードが「一般論」ではなく
+    「あなたの資料のここに書いてあること」だと示せる。
+    """
+    from app import retrieval
+
+    node = next((n for n in list_nodes(curriculum_id) if n.node_id == node_id), None)
+    if node is None:
+        raise HTTPException(status_code=404, detail=f"ノード {node_id} が見つかりません")
+
+    query = f"{node.title} {node.summary or ''}".strip()
+    try:
+        hits = retrieval.search(curriculum_id, query, limit=limit)
+    except Exception as exc:
+        logging.getLogger("curricushift").warning("根拠の引き当てに失敗: %s", exc)
+        return {"node_id": node_id, "hits": []}
+
+    return {
+        "node_id": node_id,
+        "hits": [
+            {
+                "source": h.chunk.source_id,
+                "locator": h.chunk.locator,
+                "text": h.chunk.text,
+                "distance": round(h.distance, 4),
+            }
+            for h in hits
+        ],
     }
 
 
@@ -396,6 +587,63 @@ def list_concept_videos(curriculum_id: str) -> dict:
             "illustratable": is_illustratable(node),
         }
     return out
+
+
+# ---------------------------------------------------------------------------
+# 音声ブリーフィング（Cloud TTS）
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/curricula/{curriculum_id}/briefing")
+def get_briefing(curriculum_id: str, lang: str = i18n.DEFAULT, generate: bool = False):
+    """今日やる分の音声ブリーフィング。
+
+    動画と同じく、既定では生成しない。キャッシュがあれば返し、
+    無ければ 404。生成は generate=true を明示したときだけ。
+    """
+    from app.tools.audio import build_briefing, cached_path
+
+    nodes = list_nodes(curriculum_id)
+    if not nodes:
+        raise HTTPException(status_code=404, detail="カリキュラムがありません")
+
+    target = sorted(
+        [n for n in nodes if n.status.value != "reference_only"],
+        key=lambda n: n.priority,
+    )[:4]
+    if not target:
+        raise HTTPException(status_code=404, detail="読み上げるステップがありません")
+
+    lang = i18n.normalize(lang)
+    path = cached_path(target, lang)
+    if path.exists():
+        return FileResponse(str(path), media_type="audio/wav")
+    if not generate:
+        raise HTTPException(status_code=404, detail="音声はまだ生成されていません")
+
+    audio_path, _, _ = build_briefing(nodes, lang=lang)
+    return FileResponse(str(audio_path), media_type="audio/wav")
+
+
+@app.get("/api/curricula/{curriculum_id}/briefing/status")
+def get_briefing_status(curriculum_id: str, lang: str = i18n.DEFAULT) -> dict:
+    """音声が生成済みかどうかと、あれば原稿を返す。"""
+    from app.tools.audio import cached_path
+
+    nodes = list_nodes(curriculum_id)
+    target = sorted(
+        [n for n in nodes if n.status.value != "reference_only"],
+        key=lambda n: n.priority,
+    )[:4]
+    if not target:
+        return {"available": False, "script": None}
+
+    path = cached_path(target, i18n.normalize(lang))
+    script_file = path.with_suffix(".txt")
+    return {
+        "available": path.exists(),
+        "script": script_file.read_text(encoding="utf-8") if script_file.exists() else None,
+    }
 
 
 # ---------------------------------------------------------------------------

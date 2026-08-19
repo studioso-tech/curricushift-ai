@@ -28,9 +28,11 @@ from google import genai
 from google.genai import types
 
 from app import graph, i18n
+from app import knowledge as knowledge_layer
 from app.config import settings
 from app.firestore_client import (
     get_curriculum,
+    get_user,
     list_nodes,
     record_mutation,
     save_nodes,
@@ -273,6 +275,34 @@ def _renumber_priority(nodes: list[CurriculumNode], promoted: set[str]) -> None:
 # ---------------------------------------------------------------------------
 
 
+_PERSONA_GUIDE = {
+    "practice_first": "手を動かしてから理解する学習者です。分割するなら実装・実践を先に置き、"
+                      "理論はその裏付けとして後ろに回してください。",
+    "theory_first": "原理を押さえてから進む学習者です。分割するなら概念の整理を先に置いてください。",
+    "visual": "図解で理解する学習者です。抽象概念のノードには、図で示せる切り口を優先してください。",
+    "teaching_oriented": "人に説明することを前提に学ぶ学習者です。分割や再配線をするとき、"
+                         "最後が「人に説明できる状態」に向かう並びを保ってください。",
+}
+
+
+def _persona_block(curriculum_id: str) -> str:
+    """学習persona を実際に生成へ効かせる。
+
+    判定して保存するだけでは意味がない。構造の作り方に反映して初めて
+    「学習者の考え方に適応する」と言える。
+    """
+    curriculum = get_curriculum(curriculum_id)
+    if not curriculum:
+        return ""
+    profile = get_user(curriculum.owner_uid)
+    if not profile:
+        return ""
+    guide = _PERSONA_GUIDE.get(profile.learning_persona.value)
+    if not guide:
+        return ""
+    return f"\n\n## この学習者の学び方\n\n{guide}"
+
+
 def _render_graph(nodes: list[CurriculumNode]) -> str:
     try:
         order = graph.topological_order(nodes)
@@ -325,8 +355,19 @@ def mutate_graph(
         raise ValueError(f"カリキュラム {curriculum_id} にノードがありません")
 
     current_ids = {n.node_id for n in current}
+
+    # 第3層（知識層）からの供給。
+    # 新設するノードも学習者自身の言葉で書かれてほしいので、
+    # ミューテーションにも辞書を渡す。初期生成のときだけ渡しても、
+    # 分割で生まれたノードが専門用語だけの名前になってしまう。
+    knowledge = knowledge_layer.load_slots(curriculum_id).prompt_block()
+    book = knowledge_layer.load_vocabulary(curriculum_id)
+    knowledge += book.prompt_block()
+    knowledge += _persona_block(curriculum_id)
+
     prompt = (
         PROMPT % {"graph": _render_graph(current), "utterance": user_utterance}
+        + knowledge
         + i18n.output_directive(lang)
     )
 
@@ -367,6 +408,12 @@ def mutate_graph(
         )
 
     # --- 差分を Firestore へ ----------------------------------------------
+    # 新設ノードに、学習者自身の言葉を機械的に結びつける。
+    # プロンプトで頼むだけでは適用率が100%にならないため、コード側でも通す。
+    new_ids = {d.node_id for d in patch.new_nodes}
+    if new_ids and book.entries:
+        knowledge_layer.anchor_nodes([n for n in merged if n.node_id in new_ids], book)
+
     _renumber_priority(merged, set(patch.promoted_node_ids))
     by_id = {n.node_id: n for n in merged}
 
@@ -395,8 +442,14 @@ def mutate_graph(
     if patch.persona_update:
         curriculum = get_curriculum(curriculum_id)
         if curriculum:
+            # uid も併せて書く。merge=True で persona だけ書くと、
+            # 文書が先にできた場合に uid の無い文書が残り、読み戻しで落ちる。
             user_ref(curriculum.owner_uid).set(
-                {"learning_persona": patch.persona_update.value}, merge=True
+                {
+                    "uid": curriculum.owner_uid,
+                    "learning_persona": patch.persona_update.value,
+                },
+                merge=True,
             )
 
     return MutationResult(

@@ -76,8 +76,17 @@ def save_user(profile: UserProfile) -> None:
 
 
 def get_user(uid: str) -> UserProfile | None:
+    """users/{uid} を読む。
+
+    uid はドキュメントIDから補う。merge=True の部分更新で先に文書ができると
+    uid フィールドを持たない文書が生まれ、そのままでは検証に落ちる
+    （実際に persona の部分更新で発生した）。IDは常に分かっているので、
+    中身に無くても復元できる。
+    """
     snap = user_ref(uid).get()
-    return UserProfile(**snap.to_dict()) if snap.exists else None
+    if not snap.exists:
+        return None
+    return UserProfile(**{**snap.to_dict(), "uid": uid})
 
 
 def save_curriculum(curriculum: Curriculum) -> None:

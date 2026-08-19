@@ -51,6 +51,14 @@ PROMPT = """\
 3. 資料から推測した学習者の状態を確認する
    例:「資料を見る限り〜のように見えますが、合っていますか」
 
+## 今わかっていないこと（これを埋める質問を優先する）
+
+%(missing)s
+
+上に挙がっている項目は、資料からは読み取れなかったものです。
+**これらを埋める質問を最優先で作ってください。**
+既に分かっている項目を訊き直してはいけません。学習者は同じことを二度訊かれます。
+
 ## 制約
 
 - 質問は最大 %(max)d 件。最も構造を左右する問いだけに絞ってください。
@@ -77,18 +85,49 @@ def _client() -> genai.Client:
     )
 
 
-def socratic_probe(ingest_result: IngestResult, lang: str = i18n.DEFAULT) -> ProbeResult:
+_SLOT_LABELS = {
+    "goal": "何のために学ぶのか（学習の目的）",
+    "outcome": "学習の出口（自分の実践のためか、人に教えるためか）",
+    "prior_level": "前提知識の水準",
+    "time_budget": "使える時間",
+    "deadline": "期日の有無",
+}
+
+
+def socratic_probe(
+    ingest_result: IngestResult,
+    lang: str = i18n.DEFAULT,
+    slots: LearningSlots | None = None,
+) -> ProbeResult:
     """資料の分析結果をもとに、前提知識・目的を引き出す逆質問を生成する。
 
     Args:
         ingest_result: ingest_multimodal の返り値。
         lang: 出力言語（ja / en）。
+        slots: 現時点で埋まっている学習スロット。未充足の項目を優先して訊く。
+            渡さない場合は必須3項目すべてを未充足として扱う。
 
     Returns:
         ProbeResult。質問は最大 2 件で、それぞれ資料上の根拠を持つ。
     """
+    slots = slots or LearningSlots()
+    missing = slots.missing()
+    # 必須が埋まっていれば、任意項目のうち構造に効くものを訊く
+    if not missing:
+        missing = [k for k in ("deadline", "time_budget") if not getattr(slots, k)]
+
+    missing_text = (
+        "\n".join(f"- {_SLOT_LABELS.get(k, k)}" for k in missing)
+        if missing
+        else "（必要な情報は揃っています。確認のための質問は不要です）"
+    )
+
     analysis = ingest_result.model_dump_json(indent=2, exclude_none=True)
-    prompt = PROMPT % {"max": MAX_QUESTIONS, "analysis": analysis} + i18n.output_directive(lang)
+    prompt = (
+        PROMPT % {"max": MAX_QUESTIONS, "analysis": analysis, "missing": missing_text}
+        + slots.prompt_block()
+        + i18n.output_directive(lang)
+    )
 
     response = _client().models.generate_content(
         model=settings.gemini_model,

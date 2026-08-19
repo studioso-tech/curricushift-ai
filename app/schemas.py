@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
+from typing import ClassVar
 
 from pydantic import BaseModel, Field
 
@@ -214,6 +215,130 @@ class CurriculumNode(BaseModel):
     )
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
+
+
+# ---------------------------------------------------------------------------
+# 第3層（知識層）: 学習者語彙辞書
+# ---------------------------------------------------------------------------
+
+
+class VocabularyEntry(BaseModel):
+    """学習者自身の言葉と、専門用語の対応。
+
+    ingest_multimodal が見つける vocabulary_gap つきの対応関係を、
+    使い捨てにせず辞書として永続化したもの。
+
+    この辞書が「学習者自身の言葉で教材を書く」ことを支える。
+    ただし専門用語を消すのではなく、両者を結びつけるのが目的である。
+    学習者は専門用語を覚えたくて学んでいるのであって、
+    専門用語を隠してしまっては学習が成立しない。
+    """
+
+    learner_term: str = Field(description="学習者が実際に使っている言い方。資料からの引用。")
+    formal_term: str = Field(description="同じ現象を指す専門用語。")
+    source_id: str = Field(description="learner_term の出どころ。")
+    locator: str = Field(description="資料内の位置。")
+    note: str | None = Field(
+        default=None,
+        description="両者がどう対応するかの一文。",
+    )
+
+
+class VocabularyBook(BaseModel):
+    """curricula/{cid}/state/vocabulary
+
+    学習が進むほど育つ。ミューテーションで新しい対応が見つかれば追記する。
+    """
+
+    entries: list[VocabularyEntry] = Field(default_factory=list)
+
+    def prompt_block(self, limit: int = 24) -> str:
+        """プロンプトへ差し込む辞書ブロック。
+
+        空なら空文字を返す。辞書が無いのに見出しだけ出すと、
+        モデルが存在しない対応を捏造しはじめる。
+        """
+        if not self.entries:
+            return ""
+        lines = [
+            f"- 「{e.learner_term}」（{e.source_id} / {e.locator}） ＝ {e.formal_term}"
+            for e in self.entries[:limit]
+        ]
+        return (
+            "\n\n## 学習者自身の語彙\n\n"
+            "この学習者は、専門用語を知らないまま同じ現象を自分の言葉で捉えています。\n"
+            "ノード名や説明を書くとき、**専門用語だけで書かない**でください。\n"
+            "学習者が実際に使っている言い方を併記し、「自分が既にやっていることの話だ」と\n"
+            "分かるようにしてください。専門用語を隠す必要はありません。両方を結びつけます。\n\n"
+            + "\n".join(lines)
+        )
+
+
+# ---------------------------------------------------------------------------
+# 第3層（知識層）: 学習スロット
+# ---------------------------------------------------------------------------
+
+
+class LearningSlots(BaseModel):
+    """カリキュラムを作る前に埋まっているべき情報。
+
+    設計思想は「手戻りのない情報を引き出す」こと。
+    不完全な情報でカリキュラムを作ると、学習者が即座に「違う」と言い、
+    作り直しになる。埋まるまで作らない。
+
+    ただし一度に全部訊かない。3件以上並べると答える前に離脱するため、
+    未充足のものを1〜2件ずつ訊く。
+    """
+
+    goal: str | None = Field(default=None, description="何のために学ぶのか。")
+    outcome: str | None = Field(
+        default=None,
+        description="学習の出口。自分の実践のためか、人に教えるためか、資格か。",
+    )
+    prior_level: str | None = Field(default=None, description="前提知識の水準。")
+    time_budget: str | None = Field(default=None, description="使える時間。")
+    deadline: str | None = Field(default=None, description="期日があるか。")
+    known_domains: list[str] = Field(
+        default_factory=list,
+        description="既に習得済みで、学習経路から外してよい分野。",
+    )
+
+    # カリキュラムを作るのに最低限これだけは要る。
+    # ClassVar を付けないと Pydantic がフィールドとして扱おうとして落ちる。
+    REQUIRED: ClassVar[tuple[str, ...]] = ("goal", "outcome", "prior_level")
+
+    def missing(self) -> list[str]:
+        return [k for k in self.REQUIRED if not getattr(self, k)]
+
+    def is_ready(self) -> bool:
+        return not self.missing()
+
+    def merge(self, other: "LearningSlots") -> "LearningSlots":
+        """ラチェット方式で統合する。
+
+        一度埋まったスロットは、後の分析で空と判定されても空に戻さない。
+        分類器は文脈を得て再解釈するため充足は単調増加にならず、
+        素直に上書きすると永久に未充足のままループする。
+        """
+        merged = self.model_copy(deep=True)
+        for field in ("goal", "outcome", "prior_level", "time_budget", "deadline"):
+            new = getattr(other, field)
+            if new:
+                setattr(merged, field, new)
+        merged.known_domains = sorted(set(merged.known_domains) | set(other.known_domains))
+        return merged
+
+    def prompt_block(self) -> str:
+        rows = [
+            ("学習の目的", self.goal),
+            ("学習の出口", self.outcome),
+            ("前提知識の水準", self.prior_level),
+            ("使える時間", self.time_budget),
+            ("期日", self.deadline),
+            ("既習分野", "、".join(self.known_domains) if self.known_domains else None),
+        ]
+        lines = [f"- {label}: {value or '（未把握）'}" for label, value in rows]
+        return "\n\n## 学習者について分かっていること\n\n" + "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------

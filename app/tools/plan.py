@@ -26,8 +26,10 @@ from app.schemas import (
     CurriculumStatus,
     IngestResult,
     InitialCurriculumPlan,
+    LearningSlots,
     QAPair,
     SourceDocument,
+    VocabularyBook,
 )
 
 MAX_REPAIR_ATTEMPTS = 1
@@ -121,6 +123,8 @@ def build_initial_curriculum(
     ingest_result: IngestResult,
     qa_pairs: list[QAPair],
     lang: str = i18n.DEFAULT,
+    vocabulary: VocabularyBook | None = None,
+    slots: LearningSlots | None = None,
 ) -> InitialCurriculumPlan:
     """資料の分析結果と逆質問への回答から、初期 DAG を生成する。
 
@@ -134,7 +138,19 @@ def build_initial_curriculum(
     """
     analysis = ingest_result.model_dump_json(indent=2, exclude_none=True)
     qa_text = "\n\n".join(f"Q: {p.question}\nA: {p.answer}" for p in qa_pairs)
-    prompt = PROMPT % {"analysis": analysis, "qa": qa_text} + i18n.output_directive(lang)
+
+    # 第3層（知識層）からの供給。学習者自身の語彙と、分かっている前提。
+    knowledge = ""
+    if slots:
+        knowledge += slots.prompt_block()
+    if vocabulary:
+        knowledge += vocabulary.prompt_block()
+
+    prompt = (
+        PROMPT % {"analysis": analysis, "qa": qa_text}
+        + knowledge
+        + i18n.output_directive(lang)
+    )
 
     plan = _generate(prompt)
 

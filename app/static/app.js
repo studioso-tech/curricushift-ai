@@ -36,6 +36,23 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 function nodeTypeLabel(type) { return t(`type.${type}`) !== `type.${type}` ? t(`type.${type}`) : type; }
 function difficultyLabel(d) { return t(`diff.${d}`) !== `diff.${d}` ? t(`diff.${d}`) : d; }
 
+
+/** 応答を読む。JSON でなくても落ちないようにする。
+ *
+ *  サーバーが 500 を返すと本文は素のテキスト（"Internal Server Error"）になる。
+ *  res.json() をそのまま呼ぶと SyntaxError になり、画面には
+ *  「Unexpected token 'I' ... is not valid JSON」とだけ出て、
+ *  本当の原因が学習者にも開発者にも見えなくなる（実際に起きた）。
+ */
+async function readBody(res) {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    return { detail: text.trim().slice(0, 300) || `HTTP ${res.status}` };
+  }
+}
+
 const svg = document.getElementById('canvas');
 const cardsBox = document.getElementById('cards');
 const dueBadge = document.getElementById('due-badge');
@@ -284,7 +301,7 @@ async function uploadFiles(files, note = '') {
 
   try {
     const res = await fetch(`/api/curricula/${CID}/ingest`, { method: 'POST', body: fd });
-    const data = await res.json();
+    const data = await readBody(res);
     thinking.remove();
 
     if (!res.ok) {
@@ -369,7 +386,7 @@ async function buildCurriculum() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ answers, lang: currentLang() }),
     });
-    const data = await res.json();
+    const data = await readBody(res);
     thinking.remove();
 
     if (!res.ok) {
@@ -446,7 +463,7 @@ async function sendUtterance(text) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ utterance: text, lang: currentLang() }),
     });
-    const data = await res.json();
+    const data = await readBody(res);
     thinking.remove();
 
     if (!res.ok) {
@@ -1183,7 +1200,7 @@ async function loadEvidence(nodeId, box) {
   try {
     const res = await fetch(
       `/api/curricula/${CID}/nodes/${encodeURIComponent(nodeId)}/evidence`);
-    const data = await res.json();
+    const data = await readBody(res);
     const hits = (data.hits || []);
     box.innerHTML = '';
     if (!hits.length) {
@@ -1243,7 +1260,7 @@ async function fetchQuiz(node, body) {
   try {
     const res = await fetch(
       `/api/curricula/${CID}/nodes/${encodeURIComponent(node.id)}/quiz?lang=${currentLang()}`);
-    data = await res.json();
+    data = await readBody(res);
     if (!res.ok) throw new Error(data.detail || 'failed');
   } catch (_) {
     body.innerHTML = '';
@@ -1299,7 +1316,7 @@ async function fetchQuiz(node, body) {
               question_text: q.text, answer: ta.value, lang: currentLang(),
             }),
           });
-        const r = await res.json();
+        const r = await readBody(res);
         status.textContent = '';
         renderGrade(result, r);
       } catch (err) {
@@ -1842,7 +1859,7 @@ cardsBox.addEventListener('click', async (e) => {
         card_id: card.card_id, rating: rate.dataset.rate, lang: currentLang(),
       }),
     });
-    const r = await res.json();
+    const r = await readBody(res);
 
     if (r.adaptation && r.adaptation.mutated) {
       // 忘却を根拠にステップが学習経路へ戻った。

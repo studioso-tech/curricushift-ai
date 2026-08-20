@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import logging
 import mimetypes
 from functools import lru_cache
 from pathlib import Path
@@ -27,6 +28,8 @@ from google.genai import types
 from app import i18n
 from app.config import settings
 from app.schemas import IngestResult, SourceKind
+
+logger = logging.getLogger("curricushift.ingest")
 
 # 拡張子から資料種別へのマッピング
 _KIND_BY_SUFFIX: dict[str, SourceKind] = {
@@ -111,6 +114,37 @@ def _mime_type(path: Path) -> str:
     }.get(_detect_kind(path), "text/plain")
 
 
+# 日本語のテキストは UTF-8 とは限らない。
+#
+# Windows のメモ帳・Excel・多くの国産エディタは今も CP932（Shift_JIS）で保存する。
+# UTF-8 決め打ちで読むと UnicodeDecodeError で取り込みごと落ちる（実測）。
+# 学習者は「自分の手元の資料」を渡してくるのだから、こちらが合わせる。
+#
+# 順序に意味がある。utf-8-sig を先に見るのは BOM 付きを正しく扱うため。
+# cp932 は日本語圏で最も多い。utf-16 は Excel の「Unicode テキスト」保存。
+_TEXT_ENCODINGS = ("utf-8-sig", "cp932", "euc_jp", "utf-16")
+
+
+def read_text_any(path: Path) -> str:
+    """文字コードを決め打ちせずにテキストを読む。
+
+    どれでも読めなかった場合でも例外にはしない。読めない文字を落としてでも
+    中身を渡す方が、取り込み全体を失敗させるよりましである。
+    """
+    data = path.read_bytes()
+    for enc in _TEXT_ENCODINGS:
+        try:
+            return data.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+
+    logger.warning(
+        "%s の文字コードを判定できませんでした。読めない文字を置き換えて続行します。",
+        path.name,
+    )
+    return data.decode("utf-8", errors="replace")
+
+
 def _build_parts(paths: list[Path]) -> list[types.Part]:
     """資料をモデルへ渡す Part 列に変換する。
 
@@ -124,7 +158,7 @@ def _build_parts(paths: list[Path]) -> list[types.Part]:
         parts.append(types.Part.from_text(text=label))
 
         if kind is SourceKind.TEXT:
-            parts.append(types.Part.from_text(text=path.read_text(encoding="utf-8")))
+            parts.append(types.Part.from_text(text=read_text_any(path)))
             continue
 
         data = path.read_bytes()

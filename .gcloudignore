@@ -1,0 +1,47 @@
+# Cloud Build へ送るものを明示する。
+#
+# このファイルが無いと gcloud は .gitignore へフォールバックする。結果としては
+# 同じでも、認証情報が上がるかどうかを暗黙の挙動に委ねることになる。
+# 送らないものはここに書く。
+#
+# media/ は除外しないこと。Dockerfile が COPY しており、生成済みの図解・挿絵・
+# 概念解説動画をデプロイ直後から出せる状態にしている。
+
+# --- 絶対に上げないもの -------------------------------------------------
+.env
+.env.*
+certs/
+*.json.key
+service-account*.json
+credentials*.json
+*-key.json
+
+# --- 上げても無駄なもの -------------------------------------------------
+.git/
+.gitignore
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 実行時に使わないもの（イメージにも入らない）
+docs/
+scripts/
+samples/
+README.md
+LICENSE
+
+# 手元の取り込みキャッシュ
+.cache/
+
+# カリキュラムごとに作られる音声。手元の状態に依存するので送らない。
+media/briefings/
+
+# OS・エディタ
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

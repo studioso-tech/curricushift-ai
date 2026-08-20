@@ -783,3 +783,27 @@ body {
   background: var(--accent); color: #10221a;
   font-family: "JetBrains Mono", monospace; font-size: 11px; font-weight: 700;
 }
+
+
+/* 先生役のマスコット。
+   カードやスライドを見ている間、右下に立って付き添う。
+   pointer-events を切っているのは、下にあるボタンを塞がないため。 */
+.tutor {
+  position: absolute; right: 18px; bottom: 10px;
+  width: auto; height: clamp(120px, 24vh, 200px);
+  pointer-events: none; user-select: none;
+  opacity: .95;
+  filter: drop-shadow(0 12px 26px rgba(0, 0, 0, .5));
+  animation: tutorIn .45s cubic-bezier(.22,.68,.32,1);
+}
+@keyframes tutorIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: .95; transform: none; }
+}
+/* 幅が足りないと、めくったカードの本文に重なる */
+@media (max-width: 1100px) { .tutor { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tutor { animation: none; } }
+
+/* 先生の分だけカード側に余白を作り、重ならないようにする */
+.cards { padding-right: 200px; }
+@media (max-width: 1100px) { .cards { padding-right: 30px; } }

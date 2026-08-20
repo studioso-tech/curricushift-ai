@@ -118,7 +118,38 @@ def record_mutation(record: MutationRecord) -> None:
     mutations_ref(record.curriculum_id).document(record.mutation_id).set(_dump(record))
 
 
+# 1つのカリキュラムがぶら下げる子コレクション。
+#
+# ここに書き漏らすと「最初から」を押しても残る。実際に、
+# フラッシュカードだけ消し忘れていたため、料理の学習を消して簿記を始めた
+# 学習者の復習画面にマヨネーズの設問が出続けた。
+SUBCOLLECTIONS = ("nodes", "mutations", "chunks", "state")
+
+
+def purge_curriculum(curriculum_id: str) -> dict[str, int]:
+    """カリキュラムに属するものを、子コレクションごと消す。
+
+    Firestore は親ドキュメントを消しても子コレクションは残る。
+    「最初から」が本当に最初からになるよう、明示的にたどって消す。
+
+    Returns:
+        コレクション名ごとの削除件数。
+    """
+    ref = curriculum_ref(curriculum_id)
+    counts: dict[str, int] = {}
+    for sub in SUBCOLLECTIONS:
+        n = 0
+        for snap in ref.collection(sub).stream():
+            ref.collection(sub).document(snap.id).delete()
+            n += 1
+        counts[sub] = n
+    ref.delete()
+    return counts
+
+
 __all__ = [
+    "purge_curriculum",
+    "SUBCOLLECTIONS",
     "get_client",
     "user_ref",
     "curriculum_ref",

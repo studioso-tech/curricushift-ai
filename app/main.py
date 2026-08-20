@@ -37,6 +37,7 @@ from app import i18n, knowledge  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.firestore_client import (  # noqa: E402
     curriculum_ref,
+    purge_curriculum,
     get_curriculum,
     list_nodes,
     nodes_ref,
@@ -673,13 +674,18 @@ def get_due_cards(curriculum_id: str, limit: int = 20) -> dict:
     """
     from app.tools import cards as cards_mod
 
-    due = cards_mod.due_cards(curriculum_id, limit=limit)
     titles = {n.node_id: n.title for n in list_nodes(curriculum_id)}
+
+    # 今のカリキュラムに無いステップのカードは配らない。
+    # 「最初から」で消し漏らしがあっても、別の学習の設問が紛れ込まないようにする
+    # （実際に、料理を消して簿記を始めた画面へマヨネーズの設問が出た）。
+    due = [c for c in cards_mod.due_cards(curriculum_id, limit=limit) if c.node_id in titles]
+    live = [c for c in cards_mod.load_deck(curriculum_id).cards if c.node_id in titles]
     return {
         "count": len(due),
-        "total": len(cards_mod.load_deck(curriculum_id).cards),
+        "total": len(live),
         "cards": [
-            {**c.model_dump(mode="json"), "node_title": titles.get(c.node_id, "")}
+            {**c.model_dump(mode="json"), "node_title": titles[c.node_id]}
             for c in due
         ],
     }
@@ -935,13 +941,14 @@ def seed(curriculum_id: str, body: SeedRequest) -> dict:
 
 @app.delete("/api/curricula/{curriculum_id}")
 def delete_curriculum(curriculum_id: str) -> dict:
-    """デモ後の後片付け。"""
-    deleted = 0
-    for node in list_nodes(curriculum_id):
-        nodes_ref(curriculum_id).document(node.node_id).delete()
-        deleted += 1
-    curriculum_ref(curriculum_id).delete()
-    return {"deleted_nodes": deleted}
+    """「最初から」。カリキュラムに属するものを残らず消す。
+
+    以前はノードとカリキュラム本体しか消しておらず、フラッシュカード・
+    語彙辞書・資料の索引・クイズ履歴が残っていた。その結果、料理の学習を
+    消して簿記を始めた学習者の復習画面に、マヨネーズの設問が出続けた。
+    """
+    counts = purge_curriculum(curriculum_id)
+    return {"deleted": counts}
 
 
 # ---------------------------------------------------------------------------

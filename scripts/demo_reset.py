@@ -22,10 +22,7 @@ local_tls.apply()
 
 from app.demo_seed import SCENARIOS  # noqa: E402
 from app.firestore_client import (  # noqa: E402
-    curriculum_ref,
-    list_nodes,
-    mutations_ref,
-    nodes_ref,
+    purge_curriculum,
     save_curriculum,
     save_nodes,
 )
@@ -35,25 +32,12 @@ CID = "demo"
 
 
 def wipe(curriculum_id: str) -> dict:
-    """カリキュラム・ノード・履歴・取り込み結果をすべて消す。"""
-    counts = {"nodes": 0, "mutations": 0, "chunks": 0, "state": 0}
+    """カリキュラム・ノード・履歴・索引・状態をすべて消す。
 
-    for node in list_nodes(curriculum_id):
-        nodes_ref(curriculum_id).document(node.node_id).delete()
-        counts["nodes"] += 1
-
-    for snap in mutations_ref(curriculum_id).stream():
-        mutations_ref(curriculum_id).document(snap.id).delete()
-        counts["mutations"] += 1
-
-    ref = curriculum_ref(curriculum_id)
-    for sub, key in (("chunks", "chunks"), ("state", "state")):
-        for snap in ref.collection(sub).stream():
-            ref.collection(sub).document(snap.id).delete()
-            counts[key] += 1
-
-    ref.delete()
-    return counts
+    実体は app.firestore_client.purge_curriculum。「最初から」ボタンと
+    同じ経路を通す。別々に書くと、片方だけ消し漏らす（実際に起きた）。
+    """
+    return purge_curriculum(curriculum_id)
 
 
 def main() -> int:
@@ -61,8 +45,7 @@ def main() -> int:
 
     print("リセット対象: curricula/%s" % CID)
     counts = wipe(CID)
-    print("  削除: ノード %d / 履歴 %d / チャンク %d / 取り込み結果 %d"
-          % (counts["nodes"], counts["mutations"], counts["chunks"], counts["state"]))
+    print("  削除: " + " / ".join("%s %d" % (k, v) for k, v in counts.items()))
 
     if seed:
         title, goal, nodes = SCENARIOS["cooking"]()

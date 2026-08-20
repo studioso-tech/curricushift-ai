@@ -98,6 +98,14 @@ const STRINGS = {
     'diff.more': 'ほか {n} 件',
     'diff.steps': '{n} ステップ',
 
+    'mode.map': '地図',
+    'mode.slide': 'スライド',
+    'slide.stepOf': 'STEP {n} / {total}',
+    'slide.makeDiagram': '図解を作る',
+    'slide.makeIllust': '挿絵を作る',
+    'slide.generating': '作成中…',
+    'slide.failed': '作成できませんでした',
+
     'detail.prereqLabel': 'これを始める前に終えておくステップ',
     'detail.noPrereq': 'なし（いつでも始められます）',
     'detail.watchVideo': '概念解説動画を見る',
@@ -243,6 +251,22 @@ const STRINGS = {
     'diff.more': '{n} more',
     'diff.steps': '{n} steps',
 
+    'mode.map': '地図',
+    'mode.slide': 'スライド',
+    'slide.stepOf': 'STEP {n} / {total}',
+    'slide.makeDiagram': '図解を作る',
+    'slide.makeIllust': '挿絵を作る',
+    'slide.generating': '作成中…',
+    'slide.failed': '作成できませんでした',
+
+    'mode.map': 'Map',
+    'mode.slide': 'Slides',
+    'slide.stepOf': 'STEP {n} / {total}',
+    'slide.makeDiagram': 'Create the diagram',
+    'slide.makeIllust': 'Create the illustration',
+    'slide.generating': 'Creating…',
+    'slide.failed': 'Could not create it',
+
     'detail.prereqLabel': 'Finish these before starting this step',
     'detail.noPrereq': 'None — you can start anytime',
     'detail.watchVideo': 'Watch the concept animation',
@@ -343,3 +367,4 @@ function applyStaticStrings(root = document) {
     }
   });
 }
+

@@ -565,6 +565,71 @@ def get_evidence(curriculum_id: str, node_id: str, limit: int = 3) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# ステップのビジュアル（図解 SVG / 挿絵 画像）
+# ---------------------------------------------------------------------------
+
+
+def _find_node(curriculum_id: str, node_id: str):
+    node = next((n for n in list_nodes(curriculum_id) if n.node_id == node_id), None)
+    if node is None:
+        raise HTTPException(status_code=404, detail=f"ノード {node_id} が見つかりません")
+    return node
+
+
+@app.get("/api/curricula/{curriculum_id}/visuals")
+def list_visuals(curriculum_id: str) -> dict:
+    """どのステップに図解・挿絵・動画があるかをまとめて返す。
+
+    画面はこれを見て「生成する」ボタンを出すか「表示する」を出すかを決める。
+    """
+    from app.tools.illustrate import cached_path as video_path
+    from app.tools.visual import diagram_path, image_path
+
+    out = {}
+    for node in list_nodes(curriculum_id):
+        out[node.node_id] = {
+            "diagram": diagram_path(node.node_id).exists(),
+            "illustration": image_path(node.node_id).exists(),
+            "video": video_path(node.node_id).exists(),
+        }
+    return out
+
+
+@app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/diagram")
+def get_diagram(
+    curriculum_id: str, node_id: str, generate: bool = False, lang: str = i18n.DEFAULT
+):
+    """ステップの図解（SVG）。既定では生成しない。"""
+    from app.tools.visual import diagram_path, generate_diagram
+
+    path = diagram_path(node_id)
+    if path.exists():
+        return FileResponse(str(path), media_type="image/svg+xml")
+    if not generate:
+        raise HTTPException(status_code=404, detail="図解はまだ生成されていません")
+
+    node = _find_node(curriculum_id, node_id)
+    out, _ = generate_diagram(node, lang=i18n.normalize(lang))
+    return FileResponse(str(out), media_type="image/svg+xml")
+
+
+@app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/illustration")
+def get_illustration(curriculum_id: str, node_id: str, generate: bool = False):
+    """ステップの挿絵（画像）。既定では生成しない。"""
+    from app.tools.visual import generate_illustration, image_path
+
+    path = image_path(node_id)
+    if path.exists():
+        return FileResponse(str(path), media_type="image/jpeg")
+    if not generate:
+        raise HTTPException(status_code=404, detail="挿絵はまだ生成されていません")
+
+    node = _find_node(curriculum_id, node_id)
+    out, _ = generate_illustration(node)
+    return FileResponse(str(out), media_type="image/jpeg")
+
+
+# ---------------------------------------------------------------------------
 # 概念解説動画（Veo）
 # ---------------------------------------------------------------------------
 

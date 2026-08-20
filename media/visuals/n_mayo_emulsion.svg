@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 460" width="100%" height="100%">
+  <defs>
+    <!-- 矢印マーカー -->
+    <marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3a444c" />
+    </marker>
+    <marker id="arrow-em" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4fd394" />
+    </marker>
+  </defs>
+
+  <!-- タイトル -->
+  <text x="400" y="34" text-anchor="middle" font-size="19" font-weight="bold" fill="#e8ebed">マヨネーズの乳化破壊と再形成の原理</text>
+  <text x="400" y="56" text-anchor="middle" font-size="13" fill="#96a1aa">界面活性剤（レシチン）の化学的性質は失われないため、物理的再乳化が可能</text>
+
+  <!-- ================= 1. 安定な乳化状態 ================= -->
+  <rect x="25" y="75" width="230" height="365" rx="8" fill="none" stroke="#3a444c" stroke-width="1.5" />
+  <rect x="25" y="75" width="230" height="38" rx="8" fill="#3a444c" fill-opacity="0.25" />
+  <text x="140" y="100" text-anchor="middle" font-size="15" font-weight="bold" fill="#4fd394">① 安定した乳化（O/W型）</text>
+
+  <!-- レシチン構造のミニ解説 -->
+  <rect x="37" y="122" width="206" height="58" rx="4" fill="none" stroke="#3a444c" stroke-width="1" stroke-dasharray="3 3" />
+  <!-- 親水基・疎水基アイコン -->
+  <circle cx="55" cy="142" r="6" fill="#5fc9d6" />
+  <path d="M 55 148 v 12 M 52 160 v 6 M 58 160 v 6" stroke="#4fd394" stroke-width="1.5" fill="none" stroke-linecap="round" />
+  <text x="70" y="146" font-size="13" fill="#5fc9d6">親水基（水になじむ）</text>
+  <text x="70" y="166" font-size="13" fill="#4fd394">疎水基（油になじむ）</text>
+
+  <!-- 油滴とレシチンの図 -->
+  <g transform="translate(140, 255)">
+    <!-- 水相背景 -->
+    <rect x="-85" y="-60" width="170" height="120" rx="6" fill="none" stroke="#3a444c" stroke-width="1" />
+    <text x="-75" y="-42" font-size="13" fill="#5fc9d6">水相（酢・水分）</text>
+    
+    <!-- 油滴 -->
+    <circle cx="0" cy="10" r="34" fill="#3a444c" fill-opacity="0.4" stroke="#4fd394" stroke-width="1.5" />
+    <text x="0" y="14" text-anchor="middle" font-size="13" fill="#e8ebed">油滴</text>
+
+    <!-- 油滴周囲のレシチン分子 -->
+    <!-- 上 -->
+    <circle cx="0" cy="-29" r="4" fill="#5fc9d6" /><line x1="0" y1="-25" x2="0" y2="-18" stroke="#4fd394" stroke-width="1.5" />
+    <!-- 右上 -->
+    <circle cx="28" cy="-18" r="4" fill="#5fc9d6" /><line x1="25" y1="-15" x2="19" y2="-10" stroke="#4fd394" stroke-width="1.5" />
+    <!-- 右下 -->
+    <circle cx="28" cy="38" r="4" fill="#5fc9d6" /><line x1="25" y1="35" x2="19" y2="30" stroke="#4fd394" stroke-width="1.5" />
+    <!-- 下 -->
+    <circle cx="0" cy="49" r="4" fill="#5fc9d6" /><line x1="0" y1="45" x2="0" y2="38" stroke="#4fd394" stroke-width="1.5" />
+    <!-- 左下 -->
+    <circle cx="-28" cy="38" r="4" fill="#5fc9d6" /><line x1="-25" y1="35" x2="-19" y2="30" stroke="#4fd394" stroke-width="1.5" />
+    <!-- 左上 -->
+    <circle cx="-28" cy="-18" r="4" fill="#5fc9d6" /><line x1="-25" y1="-15" x2="-19" y2="-10" stroke="#4fd394" stroke-width="1.5" />
+  </g>
+
+  <!-- 説明テキスト -->
+  <text x="40" y="355" font-size="13.5" fill="#e8ebed" line-height="1.4">
+    <tspan x="40" dy="0">レシチンが界面に整列し</tspan>
+    <tspan x="40" dy="19">油滴同士の合一を防いで</tspan>
+    <tspan x="40" dy="19">水中に均一に分散している。</tspan>
+  </text>
+
+
+  <!-- ================= 矢印 1 -> 2 ================= -->
+  <g transform="translate(262, 230)">
+    <line x1="0" y1="0" x2="16" y2="0" stroke="#3a444c" stroke-width="2" marker-end="url(#arrow)" />
+    <text x="10" y="-12" text-anchor="middle" font-size="13" fill="#96a1aa">急激な油投入</text>
+    <text x="10" y="24" text-anchor="middle" font-size="13" fill="#96a1aa">撹拌不足</text>
+  </g>
+
+
+  <!-- ================= 2. 乳化破壊（分離） ================= -->
+  <rect x="285" y="75" width="230" height="365" rx="8" fill="none" stroke="#3a444c" stroke-width="1.5" />
+  <rect x="285" y="75" width="230" height="38" rx="8" fill="#3a444c" fill-opacity="0.25" />
+  <text x="400" y="100" text-anchor="middle" font-size="15" font-weight="bold" fill="#5fc9d6">② 乳化破壊（分離）</text>
+
+  <!-- 分離ビーカーの図 -->
+  <g transform="translate(400, 230)">
+    <!-- ビーカー外枠 -->
+    <rect x="-70" y="-85" width="140" height="145" rx="4" fill="none" stroke="#3a444c" stroke-width="1.5" />
+    
+    <!-- 上層: 油相 -->
+    <rect x="-68" y="-83" width="136" height="65" fill="#3a444c" fill-opacity="0.4" />
+    <text x="0" y="-45" text-anchor="middle" font-size="14" font-weight="bold" fill="#4fd394">上層：油相（合一）</text>
+    <text x="0" y="-28" text-anchor="middle" font-size="13" fill="#96a1aa">油滴が結合して巨大化</text>
+
+    <!-- 界面境界線 -->
+    <line x1="-68" y1="-18" x2="68" y2="-18" stroke="#5fc9d6" stroke-width="1.5" stroke-dasharray="4 2" />
+
+    <!-- 散らばる壊れたレシチン -->
+    <circle cx="-40" cy="-18" r="3.5" fill="#5fc9d6" /><line x1="-40" y1="-14" x2="-40" y2="-8" stroke="#4fd394" stroke-width="1" />
+    <circle cx="0" cy="-18" r="3.5" fill="#5fc9d6" /><line x1="0" y1="-14" x2="0" y2="-8" stroke="#4fd394" stroke-width="1" />
+    <circle cx="40" cy="-18" r="3.5" fill="#5fc9d6" /><line x1="40" y1="-14" x2="40" y2="-8" stroke="#4fd394" stroke-width="1" />
+
+    <!-- 下層: 水相 -->
+    <rect x="-68" y="-16" width="136" height="74" fill="#3a444c" fill-opacity="0.15" />
+    <text x="0" y="18" text-anchor="middle" font-size="14" font-weight="bold" fill="#5fc9d6">下層：水相＋卵黄</text>
+    <text x="0" y="38" text-anchor="middle" font-size="13" fill="#e8ebed">※レシチン自体は未変性</text>
+  </g>
+
+  <!-- 説明テキスト -->
+  <text x="300" y="355" font-size="13.5" fill="#e8ebed">
+    <tspan x="300" dy="0">油の膜が破れて油層が合一。</tspan>
+    <tspan x="300" dy="19">二層に分かれるが、分子の</tspan>
+    <tspan x="300" dy="19" font-weight="bold" fill="#5fc9d6">乳化機能は失われていない。</tspan>
+  </text>
+
+
+  <!-- ================= 矢印 2 -> 3 ================= -->
+  <g transform="translate(522, 230)">
+    <line x1="0" y1="0" x2="16" y2="0" stroke="#4fd394" stroke-width="2" marker-end="url(#arrow-em)" />
+    <text x="10" y="-12" text-anchor="middle" font-size="13" font-weight="bold" fill="#4fd394">再乳化操作</text>
+    <text x="10" y="24" text-anchor="middle" font-size="13" fill="#96a1aa">少量ずつ添加</text>
+  </g>
+
+
+  <!-- ================= 3. 再形成（リカバリー） ================= -->
+  <rect x="545" y="75" width="230" height="365" rx="8" fill="none" stroke="#4fd394" stroke-width="1.5" />
+  <rect x="545" y="75" width="230" height="38" rx="8" fill="#4fd394" fill-opacity="0.15" />
+  <text x="660" y="100" text-anchor="middle" font-size="15" font-weight="bold" fill="#4fd394">③ 再形成（不可逆ではない）</text>
+
+  <!-- リカバリープロセスの図解 -->
+  <g transform="translate(660, 225)">
+    <!-- ベース（新しい水相/卵黄） -->
+    <rect x="-85" y="-80" width="170" height="42" rx="4" fill="none" stroke="#5fc9d6" stroke-width="1.2" />
+    <text x="0" y="-62" text-anchor="middle" font-size="13.5" font-weight="bold" fill="#5fc9d6">基点：微量の水または卵黄</text>
+    <text x="0" y="-45" text-anchor="middle" font-size="13" fill="#96a1aa">（十分な水相を用意）</text>
+
+    <!-- 滴下矢印 -->
+    <line x1="0" y1="-30" x2="0" y2="-6" stroke="#4fd394" stroke-width="2" marker-end="url(#arrow-em)" stroke-dasharray="2 2" />
+    <text x="45" y="-15" text-anchor="middle" font-size="13" fill="#4fd394">分離液を滴下</text>
+
+    <!-- 強力な撹拌と再微細化 -->
+    <rect x="-85" y="5" width="170" height="60" rx="4" fill="#3a444c" fill-opacity="0.3" stroke="#3a444c" stroke-width="1" />
+    <circle cx="-40" cy="35" r="12" fill="none" stroke="#4fd394" stroke-width="1.2" />
+    <circle cx="0" cy="35" r="12" fill="none" stroke="#4fd394" stroke-width="1.2" />
+    <circle cx="40" cy="35" r="12" fill="none" stroke="#4fd394" stroke-width="1.2" />
+    <text x="0" y="39" text-anchor="middle" font-size="13" fill="#e8ebed">強撹拌で微粒子化</text>
+  </g>
+
+  <!-- 説明テキスト -->
+  <text x="560" y="355" font-size="13.5" fill="#e8ebed">
+    <tspan x="560" dy="0">新たな水相に分離液を</tspan>
+    <tspan x="560" dy="19" font-weight="bold" fill="#4fd394">少しずつ加えながら撹拌</tspan>
+    <tspan x="560" dy="19">すれば、再び完全な乳化状態へ。</tspan>
+  </text>
+</svg>

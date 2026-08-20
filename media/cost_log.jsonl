@@ -1,1 +1,2 @@
 {"node_id": "n_protein_window", "model": "veo-3.1-fast-generate-001", "seconds": 6, "estimated_usd": 0.9, "cumulative_usd": 0.9, "elapsed_seconds": 66.3}
+{"node_id": "n_protein_window", "model": "gemini-3.1-flash-lite-image", "kind": "illustration", "estimated_usd": 0.02, "cumulative_usd": 0.92, "elapsed_seconds": 24.9}

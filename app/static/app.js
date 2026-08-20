@@ -378,6 +378,7 @@ async function buildCurriculum() {
     firstPaint = true;
     prevSignature = new Map();
     await refreshVideoState();
+    await refreshVisualState();
 
     // グラフの描画は SSE が担当する。ここでは会話だけ進める。
     const { col } = addMsg('agent', {
@@ -486,6 +487,8 @@ let spotlight = null;
 let spotlightTimer = null;
 
 function startSpotlight(data) {
+  // 変化は地図でしか見えない。スライドを見ていたら地図へ戻す。
+  if (stageMode !== 'map') setStageMode('map');
   spotlight = {
     type: data.mutation_type,
     label: mutationLabel(data.mutation_type),
@@ -872,6 +875,8 @@ function render(view) {
   const refNodes = view.nodes.filter(n => n.is_reference);
   counters.classList.toggle('hidden', !hasNodes);
   briefBtn.classList.toggle('hidden', !hasNodes);
+  modeToggle.classList.toggle('hidden', !hasNodes);
+  if (!hasNodes && stageMode === 'slide') setStageMode('map');
   document.getElementById('count-main').textContent = mainNodes.length;
   document.getElementById('count-ref').textContent = refNodes.length;
   document.getElementById('ref-counter').classList.toggle('hidden', refNodes.length === 0);
@@ -988,10 +993,19 @@ function render(view) {
       btn.addEventListener('click', (ev) => { ev.stopPropagation(); openVideo(n); });
     }
 
+    // クリックでスライドへ。地図は構造を見るためのもので、学ぶ中身は
+    // スライド側にある。詳細（根拠・前提）は Shift+クリックで開く。
     g.style.cursor = 'pointer';
-    g.addEventListener('click', () => openDetail(n, byId));
+    const open = (ev) => {
+      if (ev.shiftKey) { openDetail(n, byId); return; }
+      const list = slideNodes();
+      const i = list.findIndex(x => x.id === n.id);
+      if (i >= 0) setStageMode('slide', { index: i });
+      else openDetail(n, byId);
+    };
+    g.addEventListener('click', open);
     g.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openDetail(n, byId); }
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(ev); }
     });
   }
 
@@ -1340,6 +1354,158 @@ function renderGrade(box, r) {
   }
 }
 
+/* ===================================================================
+   スライド表示（図解 SVG ＋ 挿絵 画像）
+
+   地図はカリキュラムの「構造」と「変化」を見せるためのもので、
+   学ぶ中身そのものは映していない。左エリアが記号的で分かりにくいのは
+   そのため。スライドはその不足を埋める。
+
+   図解と挿絵は役割が違う。図解は「何が起きているか」を線と矢印で示し、
+   挿絵は「何の話か」を一目で掴ませる。片方だけでは足りない。
+   =================================================================== */
+
+const modeToggle = document.getElementById('stage-mode');
+const slideBox = document.getElementById('slide');
+const slideDiagram = document.getElementById('slide-diagram');
+const slideIllust = document.getElementById('slide-illust');
+
+let stageMode = 'map';          // map | slide
+let slideIndex = 0;             // 推奨着手順での位置
+let visualState = {};           // node_id -> {diagram, illustration, video}
+
+async function refreshVisualState() {
+  try {
+    const res = await fetch(`/api/curricula/${CID}/visuals`);
+    if (res.ok) visualState = await res.json();
+  } catch (_) { /* 無くても地図は動く */ }
+}
+
+/** スライドで辿る順序。参照資料は含めず、推奨着手順で並べる。 */
+function slideNodes() {
+  if (!lastView) return [];
+  return lastView.nodes
+    .filter(n => !n.is_reference && n.order)
+    .sort((a, b) => a.order - b.order);
+}
+
+function setStageMode(mode, opts = {}) {
+  stageMode = mode;
+  modeToggle.querySelectorAll('button').forEach(b => {
+    const active = b.dataset.mode === mode;
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  svg.classList.toggle('hidden', mode !== 'map');
+  slideBox.classList.toggle('hidden', mode !== 'slide');
+  if (mode === 'slide') renderSlide(opts.index);
+}
+
+modeToggle.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-mode]');
+  if (btn) setStageMode(btn.dataset.mode);
+});
+
+slideBox.querySelectorAll('.nav-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const list = slideNodes();
+    if (!list.length) return;
+    slideIndex = (slideIndex + Number(btn.dataset.step) + list.length) % list.length;
+    renderSlide();
+  });
+});
+
+function renderSlide(index) {
+  const list = slideNodes();
+  if (!list.length) return;
+  if (index !== undefined) slideIndex = index;
+  slideIndex = Math.max(0, Math.min(slideIndex, list.length - 1));
+  const node = list[slideIndex];
+
+  slideBox.querySelector('.slide-kicker').textContent =
+    t('slide.stepOf', { n: slideIndex + 1, total: list.length });
+  slideBox.querySelector('h3').textContent = node.title;
+  slideBox.querySelector('.slide-meta').textContent = [
+    nodeTypeLabel(node.type), difficultyLabel(node.difficulty),
+    node.minutes ? `${node.minutes}${t('count.minutes')}` : null,
+  ].filter(Boolean).join(' · ');
+  slideBox.querySelector('.nav-pos').textContent = `${slideIndex + 1} / ${list.length}`;
+  slideBox.querySelector('.slide-summary').textContent = node.summary || '';
+
+  renderVisual(node, 'diagram', slideDiagram);
+  renderVisual(node, 'illustration', slideIllust);
+  renderSlideActions(node);
+}
+
+/** 図解・挿絵の枠。生成済みなら表示、無ければ生成ボタンを出す。 */
+function renderVisual(node, kind, box) {
+  const have = visualState[node.id] && visualState[node.id][kind];
+  box.innerHTML = '';
+  box.classList.toggle('is-empty', !have);
+
+  if (!have) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'gen-btn';
+    btn.textContent = t(kind === 'diagram' ? 'slide.makeDiagram' : 'slide.makeIllust');
+    btn.addEventListener('click', () => generateVisual(node, kind, box, btn));
+    box.appendChild(btn);
+    return;
+  }
+
+  if (kind === 'illustration') {
+    const img = document.createElement('img');
+    img.src = `/api/curricula/${CID}/nodes/${encodeURIComponent(node.id)}/illustration`;
+    img.alt = node.title;
+    box.appendChild(img);
+    return;
+  }
+
+  // 図解は SVG を差し込む。サーバー側で script・外部参照を落としてある。
+  fetch(`/api/curricula/${CID}/nodes/${encodeURIComponent(node.id)}/diagram`)
+    .then(r => r.ok ? r.text() : Promise.reject())
+    .then(svgText => { box.innerHTML = svgText; })
+    .catch(() => { box.textContent = t('slide.failed'); });
+}
+
+async function generateVisual(node, kind, box, btn) {
+  btn.disabled = true;
+  btn.textContent = t('slide.generating');
+  try {
+    const url = `/api/curricula/${CID}/nodes/${encodeURIComponent(node.id)}/`
+      + `${kind}?generate=true&lang=${currentLang()}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('failed');
+    if (!visualState[node.id]) visualState[node.id] = {};
+    visualState[node.id][kind] = true;
+    renderVisual(node, kind, box);
+  } catch (_) {
+    btn.disabled = false;
+    btn.textContent = t('slide.failed');
+  }
+}
+
+function renderSlideActions(node) {
+  const box = slideBox.querySelector('.slide-actions');
+  box.innerHTML = '';
+
+  const quiz = document.createElement('button');
+  quiz.type = 'button';
+  quiz.className = 'btn-primary';
+  quiz.textContent = t('quiz.open');
+  quiz.addEventListener('click', () => openQuiz(node));
+  box.appendChild(quiz);
+
+  if (visualState[node.id] && visualState[node.id].video) {
+    const v = document.createElement('button');
+    v.type = 'button';
+    v.className = 'btn-ghost';
+    v.textContent = t('detail.watchVideo');
+    v.addEventListener('click', () => openVideo(node));
+    box.appendChild(v);
+  }
+}
+
 /* ------------------------------------------- 音声ブリーフィング（Cloud TTS） */
 
 const briefBtn = document.getElementById('briefing');
@@ -1476,6 +1642,7 @@ function connect() {
   syncLangToggle();
   syncSendLabel();
   await refreshVideoState();
+  await refreshVisualState();
   let view = null;
   try {
     const res = await fetch(`/api/curricula/${CID}/graph`);
@@ -1491,6 +1658,7 @@ function connect() {
   }
   connect();
 })();
+
 
 
 

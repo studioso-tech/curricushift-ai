@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from functools import lru_cache
 
 logger = logging.getLogger("curricushift.gemma")
@@ -32,6 +33,17 @@ OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 
 # 採点のような短い判定を想定した上限。伸ばすと待ち時間がそのまま伸びる。
 MAX_OUTPUT_TOKENS = 512
+
+# ローカル呼び出しの待ち時間の上限。
+#
+# ウォーム後は3〜8秒で返る。冷えていると 8.9GB の展開で2分以上かかることがある。
+# ここを長く取ると「ローカルが冷えているだけ」でユーザーを2分待たせてしまう
+# （実測: 120秒待ってから Vertex へ切り替わり、合計137秒かかった）。
+# 短く切ってクラウドへ逃がす方が体感がよい。ウォームアップは別途行う。
+OLLAMA_TIMEOUT_SEC = 25
+
+# ウォームアップ時だけは待つ。ここで載せておけば以後が速い。
+OLLAMA_WARMUP_TIMEOUT_SEC = 300
 
 # 明示指定: "ollama" | "vertex" | "auto"（既定）
 BACKEND = os.getenv("GEMMA_BACKEND", "auto").lower()
@@ -76,7 +88,9 @@ def _vertex_client():
     return genai.Client(vertexai=True, project=settings.project_id, location="global")
 
 
-def _generate_ollama(prompt: str, *, temperature: float, json_mode: bool) -> str:
+def _generate_ollama(
+    prompt: str, *, temperature: float, json_mode: bool, timeout: float = OLLAMA_TIMEOUT_SEC
+) -> str:
     import json as _json
     import urllib.request
 
@@ -85,6 +99,8 @@ def _generate_ollama(prompt: str, *, temperature: float, json_mode: bool) -> str
         "prompt": prompt,
         "stream": False,
         "options": {"temperature": temperature, "num_predict": MAX_OUTPUT_TOKENS},
+        # モデルをメモリに留めておく時間。既定は5分で、間が空くと再展開になる。
+        "keep_alive": "30m",
     }
     if json_mode:
         payload["format"] = "json"
@@ -94,7 +110,7 @@ def _generate_ollama(prompt: str, *, temperature: float, json_mode: bool) -> str
         data=_json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=120) as res:
+    with urllib.request.urlopen(req, timeout=timeout) as res:
         return _json.load(res).get("response", "")
 
 
@@ -161,20 +177,57 @@ def _generate_gemini(prompt: str, *, temperature: float, json_mode: bool) -> str
     return response.text or ""
 
 
-def warmup() -> None:
+# ウォームアップの進行状態。"cold" | "warming" | "warm" | "failed"
+#
+# 二重起動を防ぐために状態を持つ。ウォームアップの契機は複数ある
+# （起動時・クイズ出題時）ので、素直に書くと 8.9GB の読み込みが
+# 同時に走る。Ollama 側は直列化するため二重に時間を食うだけで得がない。
+_warm_state = "cold"
+_warm_lock = threading.Lock()
+
+
+def warm_state() -> str:
+    """今のウォームアップ状態。ログや画面表示用。"""
+    return _warm_state
+
+
+def warmup(*, background: bool = False) -> None:
     """Ollama にモデルを載せておく。
 
-    初回呼び出しは 8.9GB の展開で 135秒かかる（実測）。
-    ウォーム後は 3〜8秒。デモの最中に初回を引くと事故になるため、
-    起動時に空打ちして温めておく。
+    初回呼び出しは 8.9GB の展開で 135秒かかる（実測）。ウォーム後は 3〜8秒。
+    採点の最中に初回を引くと事故になるので、その手前で空打ちして温める。
+
+    何度呼んでも安全。既に温まっている、あるいは別のスレッドが温めている
+    間は即座に返る。
     """
+    global _warm_state
+
     if backend() != "ollama":
         return
-    try:
-        _generate_ollama("ok", temperature=0.0, json_mode=False)
-        logger.info("Ollama をウォームアップしました（%s）", OLLAMA_MODEL)
-    except Exception as exc:
-        logger.warning("Ollama のウォームアップに失敗: %s", exc)
+
+    with _warm_lock:
+        # 失敗後は再挑戦させる。Ollama を後から起動した場合に拾えるように。
+        if _warm_state in ("warming", "warm"):
+            return
+        _warm_state = "warming"
+
+    def _run() -> None:
+        global _warm_state
+        try:
+            _generate_ollama(
+                "ok", temperature=0.0, json_mode=False, timeout=OLLAMA_WARMUP_TIMEOUT_SEC
+            )
+            _warm_state = "warm"
+            logger.info("Ollama をウォームアップしました（%s）", OLLAMA_MODEL)
+        except Exception as exc:
+            _warm_state = "failed"
+            logger.warning("Ollama のウォームアップに失敗: %s", exc)
+
+    if background:
+        # デーモンにして、温め切る前にサーバーを止めても抜けられるようにする
+        threading.Thread(target=_run, name="gemma-warmup", daemon=True).start()
+    else:
+        _run()
 
 
 def generate_with_backend(
@@ -188,11 +241,18 @@ def generate_with_backend(
     それを記録すると、フォールバックが起きたときに画面へ嘘が出る
     （ローカルが落ちて Vertex が答えたのに「ollama で採点」と表示される）。
     """
-    if backend() == "ollama":
+    global _warm_state
+
+    # 読み込み中に本番の依頼を投げても、Ollama 側で順番待ちになるだけで
+    # 結局その分待たされる。温まるまではクラウドへ回す方が速い。
+    if backend() == "ollama" and _warm_state != "warming":
         try:
-            return _generate_ollama(prompt, temperature=temperature, json_mode=json_mode), "ollama"
+            out = _generate_ollama(prompt, temperature=temperature, json_mode=json_mode)
+            _warm_state = "warm"
+            return out, "ollama"
         except Exception as exc:
             logger.warning("Ollama 呼び出しに失敗、Vertex へ切り替えます: %s", exc)
+            _warm_state = "cold"
 
     try:
         return _generate_vertex(prompt, temperature=temperature, json_mode=json_mode), "vertex-gemma"
@@ -208,7 +268,10 @@ def generate(prompt: str, *, temperature: float = 0.1, json_mode: bool = False) 
 
 __all__ = [
     "generate",
+    "generate_with_backend",
     "backend",
+    "warmup",
+    "warm_state",
     "VERTEX_MODEL",
     "OLLAMA_MODEL",
     "OLLAMA_HOST",

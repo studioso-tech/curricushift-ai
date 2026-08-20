@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 import shutil
 import tempfile
 from pathlib import Path
@@ -56,7 +57,21 @@ from app.tools.slots import analyze_slots  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """起動時にローカル Gemma を温めておく。
+
+    background=True なので起動自体は止めない。Ollama が居ない環境
+    （Cloud Run）では何もせず即座に返る。
+    """
+    from app import gemma
+
+    gemma.warmup(background=True)
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="CurricuShift AI",
     description="散らかった知識ストリームを自己変異するカリキュラムへ変える協調エージェント",
     version="0.5.0",
@@ -480,7 +495,14 @@ def build(curriculum_id: str, body: BuildRequest) -> dict:
 @app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/quiz")
 def get_quiz(curriculum_id: str, node_id: str, lang: str = i18n.DEFAULT) -> dict:
     """ノードの理解度確認クイズを出す。"""
+    from app import gemma
     from app.tools.quiz import generate_quiz
+
+    # 採点は Gemma が担う。ローカルの初回読み込みは 8.9GB の展開で2分以上
+    # かかるので、出題した今のうちに裏で温めておく。学習者が答えを書き終える
+    # までには必ず間があり、そこで読み込みを終わらせれば採点は待ち時間ゼロになる。
+    # 二重には走らない（gemma.warmup は状態を持つ）。
+    gemma.warmup(background=True)
 
     node = next((n for n in list_nodes(curriculum_id) if n.node_id == node_id), None)
     if node is None:

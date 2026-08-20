@@ -162,6 +162,20 @@ body {
   position: absolute; inset: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 3px; color: var(--text-dim); pointer-events: none;
+  /* 出るときも消えるときも、間を置く。地図と入れ替わる瞬間が見えるように */
+  animation: openingIn .5s cubic-bezier(.22,.68,.32,1);
+  transition: opacity .4s ease, transform .4s ease;
+}
+@keyframes openingIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+.stage-empty.is-leaving {
+  opacity: 0;
+  transform: scale(.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage-empty { animation: none; transition: none; }
 }
 .stage-empty .mascot {
   width: auto; height: min(58vh, 420px);

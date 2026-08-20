@@ -53,6 +53,48 @@ async function readBody(res) {
   }
 }
 
+
+/* オープニング画面の最低表示時間。
+ *
+ * この画面はタイマーではなく「カリキュラムが無い間だけ出る」作りなので、
+ * 既にカリキュラムがある状態で開くと、地図が描かれた瞬間に消える。
+ * 手元では 0.2 秒ほどしか映らず、何が出たのか分からないまま切り替わる。
+ *
+ * データの取得を遅らせるわけではない。取得は先に進めたまま、
+ * 消えるタイミングだけを遅らせる。
+ */
+const OPENING_MIN_MS = 2600;
+
+const bootAt = performance.now();
+let openingDone = false;
+let openingTimer = null;
+
+/** オープニング画面の出し入れ。初回だけ最低表示時間を守る。 */
+function setEmptyVisible(show) {
+  if (show) {
+    clearTimeout(openingTimer);
+    stageEmpty.classList.remove('hidden', 'is-leaving');
+    return;
+  }
+
+  const hide = () => {
+    openingDone = true;
+    // 消える瞬間を見せる。いきなり差し替わると、何かを見落とした感じになる。
+    stageEmpty.classList.add('is-leaving');
+    openingTimer = setTimeout(() => stageEmpty.classList.add('hidden'), 420);
+  };
+
+  if (openingDone) {
+    stageEmpty.classList.add('hidden');
+    return;
+  }
+
+  const remain = OPENING_MIN_MS - (performance.now() - bootAt);
+  clearTimeout(openingTimer);
+  if (remain <= 0) { hide(); return; }
+  openingTimer = setTimeout(hide, remain);
+}
+
 const svg = document.getElementById('canvas');
 const cardsBox = document.getElementById('cards');
 const dueBadge = document.getElementById('due-badge');
@@ -904,7 +946,7 @@ function render(view) {
   document.getElementById('count-min').textContent =
     mainNodes.reduce((s, n) => s + (n.minutes || 0), 0);
 
-  stageEmpty.classList.toggle('hidden', hasNodes);
+  setEmptyVisible(!hasNodes);
   renderLegend(view);
 
   if (!hasNodes) {

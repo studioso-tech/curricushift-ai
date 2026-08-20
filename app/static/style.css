@@ -156,7 +156,7 @@ body {
 }
 
 .canvas-wrap { flex: 1 1 auto; position: relative; min-height: 0; overflow: hidden; }
-#canvas { display: block; }
+#canvas { display: block; position: relative; z-index: 1; }
 
 .stage-empty {
   position: absolute; inset: 0;
@@ -459,7 +459,7 @@ body {
 .mode-toggle button.is-active { color: #0e1512; background: var(--accent); font-weight: 500; }
 
 .slide {
-  position: absolute; inset: 0;
+  position: absolute; inset: 0; z-index: 1;
   display: flex; flex-direction: column;
   padding: 4px 22px 12px; gap: 14px; overflow-y: auto;
 }
@@ -750,7 +750,7 @@ body {
 /* 復習（フラッシュカード）。
    一度に見せるのは1枚だけ。並べると、めくる前に隣の答えが目に入る。 */
 .cards {
-  position: absolute; inset: 0;
+  position: absolute; inset: 0; z-index: 1;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 18px; padding: 26px 30px;
 }
@@ -804,6 +804,9 @@ body {
    pointer-events を切っているのは、下にあるボタンを塞がないため。 */
 .tutor {
   position: absolute; right: 18px; bottom: 10px;
+  /* 地図でも出すので、ノードの後ろに回す。
+     万一かぶっても、学習の中身が犬に隠れることはない。 */
+  z-index: 0;
   width: auto; height: clamp(120px, 24vh, 200px);
   pointer-events: none; user-select: none;
   opacity: .95;

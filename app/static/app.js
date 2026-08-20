@@ -1029,6 +1029,9 @@ function render(view) {
     mainNodes.reduce((s, n) => s + (n.minutes || 0), 0);
 
   setEmptyVisible(!hasNodes);
+  // 先生役は、学習が始まっていれば地図・スライド・復習のどれでも右下に立つ。
+  // カリキュラムが無い間はオープニングの全身が出ているので、そちらに任せる。
+  tutor.classList.toggle('hidden', !hasNodes);
   renderLegend(view);
 
   if (!hasNodes) {
@@ -1572,9 +1575,6 @@ function setStageMode(mode, opts = {}) {
   svg.classList.toggle('hidden', mode !== 'map');
   slideBox.classList.toggle('hidden', mode !== 'slide');
   cardsBox.classList.toggle('hidden', mode !== 'cards');
-  // 先生役は、中身を読んでいる画面にだけ出す。
-  // 地図に出すと、ノードと差分カードの領域に重なる。
-  tutor.classList.toggle('hidden', mode === 'map');
   if (mode === 'slide') renderSlide(opts.index);
   if (mode === 'cards') startReview();
 }

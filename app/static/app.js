@@ -769,6 +769,28 @@ window.addEventListener('drop', (e) => {
 
 const langToggle = document.querySelector('.lang-toggle');
 
+/** 入力欄を、いまの言語に合わせる。
+ *
+ *  デスクトップの IME（かな/英数）そのものは、Web ページから切り替えられない。
+ *  かつて ime-mode という CSS があったが、利用者の入力手段を勝手に奪う仕様として
+ *  各ブラウザが実装を取り下げており、Chromium には最初から無い。
+ *  ここでできるのは「この欄には何語が入る」とブラウザへ伝えることまでで、
+ *  実際にどう入力するかの主導権は利用者側に残る。
+ *
+ *  伝えた結果として実際に効くのは次のとおり。
+ *   - スマホ: 表示されるソフトキーボードの種類が変わる
+ *   - PC: スペルチェックの辞書、フォント選択、読み上げの言語
+ */
+function syncInputLang() {
+  const ja = currentLang() === 'ja';
+  input.setAttribute('lang', ja ? 'ja' : 'en');
+  // 英語では綴りの誤りを拾ってほしい。日本語で有効にすると全文が波線になる。
+  input.spellcheck = !ja;
+  input.setAttribute('autocapitalize', ja ? 'off' : 'sentences');
+  input.setAttribute('autocorrect', ja ? 'off' : 'on');
+}
+
+
 function syncLangToggle() {
   langToggle.querySelectorAll('button').forEach(b => {
     const active = b.dataset.lang === currentLang();
@@ -783,6 +805,7 @@ langToggle.addEventListener('click', (e) => {
 
   setLang(btn.dataset.lang);
   syncLangToggle();
+  syncInputLang();
   applyStaticStrings();
   syncSendLabel();
   renderStaged();
@@ -790,6 +813,7 @@ langToggle.addEventListener('click', (e) => {
     ? t('conn.subscribed') : t('conn.connecting');
   if (lastView) { firstPaint = true; render(lastView); }
   addMsg('agent', { text: t('chat.langSwitched') });
+  input.focus();
 });
 
 document.getElementById('reset').addEventListener('click', async () => {
@@ -1736,6 +1760,7 @@ function connect() {
   document.documentElement.setAttribute('lang', currentLang());
   applyStaticStrings();
   syncLangToggle();
+  syncInputLang();
   syncSendLabel();
   await refreshVideoState();
   await refreshVisualState();

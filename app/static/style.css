@@ -58,21 +58,21 @@ body {
   background: var(--bg-2);
   border-bottom: 1px solid var(--line);
 }
-.brand { display: flex; align-items: center; gap: 11px; }
+.brand { display: flex; align-items: center; gap: 14px; }
 .brand .mark {
-  width: 26px; height: 26px; border-radius: 50%;
+  width: 44px; height: 44px; border-radius: 50%;
   object-fit: cover;
   /* 白い被毛が暗い背景に溶けないよう、薄い地を敷いて縁を付ける */
   background: var(--panel-2);
   border: 1px solid var(--line);
 }
-.brand h1 { margin: 0; font-size: 17px; font-weight: 700; }
+.brand h1 { margin: 0; font-size: 25px; font-weight: 700; letter-spacing: -.01em; }
 .brand h1 .ai {
-  color: var(--accent); margin-left: 4px;
-  font-family: "JetBrains Mono", monospace; font-size: 12px;
+  color: var(--accent); margin-left: 6px;
+  font-family: "JetBrains Mono", monospace; font-size: 15px;
 }
 .tagline {
-  margin: 0; font-size: 10.5px; color: var(--text-faint);
+  margin: 2px 0 0; font-size: 12.5px; color: var(--text-faint);
   font-family: "JetBrains Mono", monospace;
 }
 .topbar-meta { display: flex; align-items: center; gap: 10px; }
@@ -164,14 +164,14 @@ body {
   gap: 3px; color: var(--text-dim); pointer-events: none;
 }
 .stage-empty .mascot {
-  width: auto; height: min(46vh, 300px);
-  margin-bottom: 14px;
+  width: auto; height: min(58vh, 420px);
+  margin-bottom: 18px;
   /* 主役はこれから描かれる地図なので、控えめに置く */
   opacity: .92;
   filter: drop-shadow(0 18px 34px rgba(0, 0, 0, .45));
 }
-.stage-empty .big { margin: 0; font-size: 16px; }
-.stage-empty .dim { margin: 0; font-size: 13.5px; color: var(--text-faint); }
+.stage-empty .big { margin: 0; font-size: 19px; }
+.stage-empty .dim { margin: 2px 0 0; font-size: 15px; color: var(--text-faint); }
 
 .legend {
   flex: 0 0 auto;
@@ -730,4 +730,56 @@ body {
   margin: 0;
   font-size: 15px;
   line-height: 1.7;
+}
+
+
+/* 復習（フラッシュカード）。
+   一度に見せるのは1枚だけ。並べると、めくる前に隣の答えが目に入る。 */
+.cards {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; padding: 26px 30px;
+}
+.cards-head {
+  display: flex; align-items: baseline; gap: 12px;
+  font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--text-faint);
+}
+.cards-kicker { margin: 0; color: var(--text-dim); }
+
+.card-face {
+  width: min(680px, 100%);
+  min-height: 190px;
+  display: flex; flex-direction: column; justify-content: center; gap: 16px;
+  padding: 30px 34px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.card-front { margin: 0; font-size: 21px; line-height: 1.6; font-weight: 500; }
+.card-back {
+  margin: 0; font-size: 18px; line-height: 1.75; color: var(--text-dim);
+  padding-top: 16px; border-top: 1px solid var(--line-soft);
+}
+
+.cards-actions { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.rate-row { display: flex; gap: 10px; }
+.rate {
+  padding: 11px 20px; font-size: 15px; font-weight: 500;
+  border-radius: 10px; cursor: pointer;
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--line);
+}
+.rate:hover { border-color: var(--text-faint); }
+.rate:disabled { opacity: .5; cursor: default; }
+/* 「忘れた」だけ色を変える。ここが学習経路を組み替える入口なので、
+   押した意味が他の2つと違うことが分かる必要がある。 */
+.rate-forgot { border-color: var(--t-project); color: var(--t-project); }
+.rate-knew { border-color: var(--accent-dim); color: var(--accent); }
+
+.cards-note { margin: 0; font-size: 14px; color: var(--text-dim); min-height: 20px; }
+
+/* 期限が来た枚数。0 のときは出さない（常に何か溜まって見えるため） */
+.due-badge {
+  margin-left: 7px; padding: 1px 6px; border-radius: 999px;
+  background: var(--accent); color: #10221a;
+  font-family: "JetBrains Mono", monospace; font-size: 11px; font-weight: 700;
 }

@@ -37,6 +37,8 @@ function nodeTypeLabel(type) { return t(`type.${type}`) !== `type.${type}` ? t(`
 function difficultyLabel(d) { return t(`diff.${d}`) !== `diff.${d}` ? t(`diff.${d}`) : d; }
 
 const svg = document.getElementById('canvas');
+const cardsBox = document.getElementById('cards');
+const dueBadge = document.getElementById('due-badge');
 const stageEmpty = document.getElementById('stage-empty');
 const counters = document.getElementById('counters');
 const legendBox = document.getElementById('legend');
@@ -379,6 +381,7 @@ async function buildCurriculum() {
     prevSignature = new Map();
     await refreshVideoState();
     await refreshVisualState();
+    await refreshDueBadge();
 
     // グラフの描画は SSE が担当する。ここでは会話だけ進める。
     const { col } = addMsg('agent', {
@@ -1398,7 +1401,7 @@ const slideBox = document.getElementById('slide');
 const slideDiagram = document.getElementById('slide-diagram');
 const slideIllust = document.getElementById('slide-illust');
 
-let stageMode = 'map';          // map | slide
+let stageMode = 'map';          // map | slide | cards
 let slideIndex = 0;             // 推奨着手順での位置
 let visualState = {};           // node_id -> {diagram, illustration, video}
 
@@ -1426,7 +1429,9 @@ function setStageMode(mode, opts = {}) {
   });
   svg.classList.toggle('hidden', mode !== 'map');
   slideBox.classList.toggle('hidden', mode !== 'slide');
+  cardsBox.classList.toggle('hidden', mode !== 'cards');
   if (mode === 'slide') renderSlide(opts.index);
+  if (mode === 'cards') startReview();
 }
 
 modeToggle.addEventListener('click', (e) => {
@@ -1671,6 +1676,7 @@ function connect() {
   syncSendLabel();
   await refreshVideoState();
   await refreshVisualState();
+  await refreshDueBadge();
   let view = null;
   try {
     const res = await fetch(`/api/curricula/${CID}/graph`);
@@ -1693,3 +1699,165 @@ function connect() {
 
 
 
+
+
+/* ===================================================================
+   復習（フラッシュカード）と、忘却によるノードの再浮上
+
+   ここは単体の暗記機能ではない。忘れた回数が溜まったステップは
+   学習経路へ戻る。カードは「思い出せたか」を測る計器であって、
+   目的はカリキュラムを学習者の実際の状態に合わせ続けることにある。
+
+   採点にモデルは使わない。答えを見て自分で判定するのがカードの作法で、
+   モデルへ投げても待ち時間と費用が増えるだけになる。
+   =================================================================== */
+
+let reviewQueue = [];   // これから見るカード
+let reviewIndex = 0;
+let reviewFlipped = false;
+
+/** 期限が来た枚数を取り、モード切替のボタンに出す。 */
+async function refreshDueBadge() {
+  try {
+    const res = await fetch(`/api/curricula/${CID}/cards/due`);
+    if (!res.ok) return;
+    const d = await res.json();
+    dueBadge.textContent = String(d.count);
+    // 0 枚のときにバッジを出すと、常に何か溜まっているように見える
+    dueBadge.classList.toggle('hidden', !d.count);
+  } catch (_) { /* 無くても他は動く */ }
+}
+
+async function startReview() {
+  const note = cardsBox.querySelector('.cards-note');
+  note.textContent = '';
+  cardsBox.querySelector('.cards-kicker').textContent = t('cards.loading');
+  cardsBox.querySelector('.card-front').textContent = '';
+  cardsBox.querySelector('.card-back').textContent = '';
+
+  try {
+    const res = await fetch(`/api/curricula/${CID}/cards/due`);
+    const d = res.ok ? await res.json() : { cards: [], total: 0 };
+    reviewQueue = d.cards || [];
+    reviewIndex = 0;
+
+    if (!reviewQueue.length) {
+      // 「カードがまだ無い」と「全部やり終えた」は別の状態。
+      // 同じ文言にすると、作ればいいのか休めばいいのか分からない。
+      showReviewEnd(d.total ? t('cards.allDone') : t('cards.none'), !d.total);
+      return;
+    }
+    renderCard();
+  } catch (err) {
+    cardsBox.querySelector('.cards-kicker').textContent = String(err);
+  }
+}
+
+function renderCard() {
+  const c = reviewQueue[reviewIndex];
+  if (!c) { showReviewEnd(t('cards.allDone'), false); return; }
+
+  reviewFlipped = false;
+  cardsBox.querySelector('.cards-kicker').textContent = c.node_title || '';
+  cardsBox.querySelector('.cards-pos').textContent =
+    `${reviewIndex + 1} / ${reviewQueue.length}`;
+  cardsBox.querySelector('.card-front').textContent = c.front;
+
+  const back = cardsBox.querySelector('.card-back');
+  back.textContent = c.back;
+  back.classList.add('hidden');
+
+  cardsBox.querySelector('[data-card="flip"]').classList.remove('hidden');
+  cardsBox.querySelector('.rate-row').classList.add('hidden');
+  cardsBox.querySelector('.cards-note').textContent = '';
+}
+
+/** 復習を終えた／始められないときの表示。 */
+function showReviewEnd(message, offerGenerate) {
+  cardsBox.querySelector('.cards-kicker').textContent = '';
+  cardsBox.querySelector('.cards-pos').textContent = '';
+  cardsBox.querySelector('.card-front').textContent = message;
+  cardsBox.querySelector('.card-back').classList.add('hidden');
+  cardsBox.querySelector('[data-card="flip"]').classList.add('hidden');
+  cardsBox.querySelector('.rate-row').classList.add('hidden');
+
+  const note = cardsBox.querySelector('.cards-note');
+  note.textContent = '';
+  if (!offerGenerate) return;
+
+  // カードが1枚も無いなら、今見ているステップから作れるようにする。
+  // 生成はここで初めて走る。モードを開いただけで課金してはいけない。
+  const list = slideNodes();
+  const node = list[Math.max(0, Math.min(slideIndex, list.length - 1))];
+  if (!node) return;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn-primary';
+  btn.textContent = t('cards.make', { title: node.title });
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    btn.textContent = t('cards.making');
+    try {
+      const res = await fetch(
+        `/api/curricula/${CID}/nodes/${encodeURIComponent(node.id)}/cards`
+        + `?generate=true&lang=${currentLang()}`);
+      if (!res.ok) throw new Error(await res.text());
+      await refreshDueBadge();
+      startReview();
+    } catch (err) {
+      note.textContent = String(err);
+      btn.disabled = false;
+    }
+  });
+  note.appendChild(btn);
+}
+
+cardsBox.addEventListener('click', async (e) => {
+  const flip = e.target.closest('[data-card="flip"]');
+  if (flip) {
+    reviewFlipped = true;
+    cardsBox.querySelector('.card-back').classList.remove('hidden');
+    flip.classList.add('hidden');
+    cardsBox.querySelector('.rate-row').classList.remove('hidden');
+    return;
+  }
+
+  const rate = e.target.closest('[data-rate]');
+  if (!rate || !reviewFlipped) return;
+
+  const card = reviewQueue[reviewIndex];
+  const row = cardsBox.querySelector('.rate-row');
+  row.querySelectorAll('button').forEach(b => { b.disabled = true; });
+
+  try {
+    const res = await fetch(`/api/curricula/${CID}/cards/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        card_id: card.card_id, rating: rate.dataset.rate, lang: currentLang(),
+      }),
+    });
+    const r = await res.json();
+
+    if (r.adaptation && r.adaptation.mutated) {
+      // 忘却を根拠にステップが学習経路へ戻った。
+      // 黙って順番を変えると不信になるので、必ず理由を見せる。
+      addMsg('agent', {
+        text: `${t('cards.resurfaced')}
+${r.adaptation.message || ''}`,
+      });
+      await refreshDueBadge();
+      setStageMode('map');
+      return;
+    }
+  } catch (err) {
+    cardsBox.querySelector('.cards-note').textContent = String(err);
+  } finally {
+    row.querySelectorAll('button').forEach(b => { b.disabled = false; });
+  }
+
+  reviewIndex += 1;
+  await refreshDueBadge();
+  renderCard();
+});

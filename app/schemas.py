@@ -104,6 +104,7 @@ class MutationTrigger(str, Enum):
     # 「難しい」と言えるのは、難しいと自覚できた人だけ。
     # つまずきの多くは自覚の前に採点結果として現れる。
     QUIZ_FAILURE = "quiz_failure_signal"            # 同じノードで要点を落とし続けている
+    RETENTION_DECAY = "retention_decay_signal"      # 一度身についた内容を忘れている
 
     # 変更が不要だった場合。これを用意しないと、NO_CHANGE のときにモデルが
     # 実在しないトリガー（例:「ペース変更要求」）を選んで履歴に嘘が残る。

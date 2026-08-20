@@ -626,6 +626,102 @@ def _find_node(curriculum_id: str, node_id: str):
     return node
 
 
+# ---------------------------------------------------------------------------
+# フラッシュカード（間隔反復）と、忘却によるノードの再浮上
+# ---------------------------------------------------------------------------
+
+
+class ReviewRequest(BaseModel):
+    card_id: str
+    rating: str  # forgot | hard | knew
+    lang: str = i18n.DEFAULT
+
+
+@app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/cards")
+def get_cards(
+    curriculum_id: str, node_id: str, generate: bool = False, lang: str = i18n.DEFAULT
+) -> dict:
+    """ステップのフラッシュカード。既定では生成しない。
+
+    図解・挿絵・動画と同じ扱い。画面のクリックだけで課金が走らないようにする。
+    """
+    from app.tools import cards as cards_mod
+
+    node = _find_node(curriculum_id, node_id)
+    deck = cards_mod.load_deck(curriculum_id)
+    mine = [c for c in deck.cards if c.node_id == node_id]
+    if not mine:
+        if not generate:
+            raise HTTPException(status_code=404, detail="カードはまだ生成されていません")
+        mine = cards_mod.ensure_cards(curriculum_id, node, lang=i18n.normalize(lang))
+
+    # back（答え）も返す。カードは自分でめくって自己採点するものなので、
+    # 答えを隠してサーバーへ問い合わせる作りにすると、めくるたびに待ちが入る。
+    return {
+        "node_id": node_id,
+        "node_title": node.title,
+        "cards": [c.model_dump(mode="json") for c in mine],
+    }
+
+
+@app.get("/api/curricula/{curriculum_id}/cards/due")
+def get_due_cards(curriculum_id: str, limit: int = 20) -> dict:
+    """いま復習すべきカード。ステップをまたいで集める。
+
+    忘却は特定のステップの中では起きない。カリキュラム全体を見て、
+    期限が来たものから出す。
+    """
+    from app.tools import cards as cards_mod
+
+    due = cards_mod.due_cards(curriculum_id, limit=limit)
+    titles = {n.node_id: n.title for n in list_nodes(curriculum_id)}
+    return {
+        "count": len(due),
+        "total": len(cards_mod.load_deck(curriculum_id).cards),
+        "cards": [
+            {**c.model_dump(mode="json"), "node_title": titles.get(c.node_id, "")}
+            for c in due
+        ],
+    }
+
+
+@app.post("/api/curricula/{curriculum_id}/cards/review")
+def post_review(curriculum_id: str, body: ReviewRequest) -> dict:
+    """1枚の自己申告を受け取る。
+
+    採点にモデルは使わない。答えを見て自分で判定するのがカードの作法であり、
+    モデルに採点させても待ち時間と費用が増えるだけで精度は上がらない。
+
+    忘れた回数が溜まったノードは、ここから学習経路へ戻る。
+    """
+    from app.tools import cards as cards_mod
+
+    if body.rating not in ("forgot", "hard", "knew"):
+        raise HTTPException(status_code=400, detail=f"不正な評価: {body.rating}")
+
+    card, adaptation = cards_mod.review(
+        curriculum_id, body.card_id, body.rating, lang=i18n.normalize(body.lang)
+    )
+    if card is None:
+        raise HTTPException(status_code=404, detail=f"カード {body.card_id} が見つかりません")
+
+    out = {
+        "card_id": card.card_id,
+        "lapses": card.lapses,
+        "interval_days": round(card.interval_days, 3),
+        "due_at": card.due_at,
+    }
+    if adaptation is not None:
+        out["adaptation"] = {
+            "mutated": True,
+            "message": adaptation.message,
+            "mutation_type": adaptation.patch.mutation_type.value,
+            "trigger": adaptation.patch.trigger.value,
+            "node_id": card.node_id,
+        }
+    return out
+
+
 @app.get("/api/curricula/{curriculum_id}/visuals")
 def list_visuals(curriculum_id: str) -> dict:
     """どのステップに図解・挿絵・動画があるかをまとめて返す。

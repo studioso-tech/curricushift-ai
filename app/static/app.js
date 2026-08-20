@@ -129,6 +129,44 @@ let videoState = {};
    会話
    =================================================================== */
 
+
+/** 本文を描く。**〜** だけ太字にする。
+ *
+ *  これまで textContent で入れていたため、アスタリスクがそのまま画面に出ていた。
+ *  innerHTML は使わない。ここにはモデルの生成文も流れてくる。
+ */
+function setRichText(el, text) {
+  el.textContent = '';
+  for (const [i, part] of String(text).split('**').entries()) {
+    if (!part) continue;
+    if (i % 2) {
+      const b = document.createElement('strong');
+      b.textContent = part;
+      el.appendChild(b);
+    } else {
+      el.appendChild(document.createTextNode(part));
+    }
+  }
+}
+
+/** 会話欄に出ている定型文と選択肢を、いまの言語で書き直す。
+ *
+ *  data-i18n を持つ静的な要素と違い、会話の吹き出しは動的に作られるので
+ *  applyStaticStrings() では拾えない。由来を持つものだけ書き直す。
+ */
+function refreshChatStrings() {
+  logBox.querySelectorAll('[data-i18n-msg]').forEach(el => {
+    const vars = el.dataset.i18nVars ? JSON.parse(el.dataset.i18nVars) : undefined;
+    setRichText(el, t(el.dataset.i18nMsg, vars));
+  });
+  logBox.querySelectorAll('.choices[data-i18n-keys]').forEach(box => {
+    const keys = JSON.parse(box.dataset.i18nKeys);
+    box.querySelectorAll('button').forEach((b, i) => {
+      if (keys[i]) b.textContent = t(keys[i]);
+    });
+  });
+}
+
 function scrollLog() {
   logBox.scrollTop = logBox.scrollHeight;
 }
@@ -150,7 +188,14 @@ function addMsg(role, opts = {}) {
   if (opts.text) {
     const body = document.createElement('div');
     body.className = 'body';
-    body.textContent = opts.text;
+    setRichText(body, opts.text);
+    // 定型文は言語を切り替えたときに書き直せるよう、由来を残しておく。
+    // モデルが生成した文には付けない。切替のたびに訳し直すことになり、
+    // 学習者が読んだ内容が後から変わってしまう。
+    if (opts.key) {
+      body.dataset.i18nMsg = opts.key;
+      if (opts.vars) body.dataset.i18nVars = JSON.stringify(opts.vars);
+    }
     col.appendChild(body);
   }
 
@@ -172,20 +217,24 @@ function addThinking(label) {
 }
 
 /** 選択肢のチップ。押すとその場で回答として送られる。 */
-function addChoices(col, options, onPick) {
+function addChoices(col, options, onPick, keys = null) {
   const box = document.createElement('div');
   box.className = 'choices';
-  for (const o of options) {
+  // 由来があれば残す。言語を切り替えたときに文言を差し替えるため。
+  if (keys) box.dataset.i18nKeys = JSON.stringify(keys);
+  options.forEach((o, index) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = o;
     b.addEventListener('click', () => {
       box.querySelectorAll('button').forEach(x => { x.disabled = true; });
       b.classList.add('sel');
-      onPick(o);
+      // 押した「位置」を渡す。文言は切替で変わりうるので、
+      // 文字列で照合すると切り替えた後に選べなくなる。
+      onPick(b.textContent, index);
     });
     box.appendChild(b);
-  }
+  });
   col.appendChild(box);
   scrollLog();
   return box;
@@ -268,10 +317,9 @@ function setBusy(busy) {
  */
 function greet() {
   phase = 'topic';
-  const { col } = addMsg('agent', { text: t('chat.askTopic') });
-  addChoices(col, [t('chat.topicExample1'), t('chat.topicExample2')], (picked) => {
-    submitTopic(picked);
-  });
+  const { col } = addMsg('agent', { text: t('chat.askTopic'), key: 'chat.askTopic' });
+  const keys = ['chat.topicExample1', 'chat.topicExample2'];
+  addChoices(col, keys.map(t), (picked) => submitTopic(picked), keys);
   input.focus();
 }
 
@@ -286,7 +334,10 @@ async function submitTopic(topic) {
     });
     if (!res.ok) throw new Error('failed');
     phase = 'idle';
-    const { col } = addMsg('agent', { text: t('chat.askMaterials', { topic }) });
+    const { col } = addMsg('agent', {
+      text: t('chat.askMaterials', { topic }),
+      key: 'chat.askMaterials', vars: { topic },
+    });
     addDropInvite(col);
   } catch (err) {
     addMsg('agent', { text: t('err.network', { e: err }) });
@@ -300,16 +351,20 @@ async function submitTopic(topic) {
 const QUICK_KEYS = ['tooHard', 'known', 'deadline', 'goalShift'];
 
 function addQuickChoices(col, keys = QUICK_KEYS) {
-  const labels = keys.map(k => t(`quick.${k}`));
-  addChoices(col, labels, (picked) => {
-    const key = keys[labels.indexOf(picked)];
-    sendUtterance(key ? t(`quick.${key}.say`) : picked);
-  });
+  addChoices(
+    col,
+    keys.map(k => t(`quick.${k}`)),
+    (picked, index) => sendUtterance(keys[index] ? t(`quick.${keys[index]}.say`) : picked),
+    keys.map(k => `quick.${k}`),
+  );
 }
 
 function recap(view) {
   phase = 'active';
-  const { col } = addMsg('agent', { text: t('chat.recap', { title: view.title }) });
+  const { col } = addMsg('agent', {
+    text: t('chat.recap', { title: view.title }),
+    key: 'chat.recap', vars: { title: view.title },
+  });
   addQuickChoices(col);
 }
 
@@ -453,7 +508,7 @@ async function buildCurriculum() {
     ]);
 
     const { col: col2 } = addMsg('agent', {
-      text: t('chat.afterBuild'),
+      text: t('chat.afterBuild'), key: 'chat.afterBuild',
     });
     addQuickChoices(col2, ['tooHard', 'known', 'deadline']);
 
@@ -807,11 +862,14 @@ langToggle.addEventListener('click', (e) => {
   syncLangToggle();
   syncInputLang();
   applyStaticStrings();
+  refreshChatStrings();
   syncSendLabel();
   renderStaged();
   connBadge.textContent = connBadge.classList.contains('conn-on')
     ? t('conn.subscribed') : t('conn.connecting');
   if (lastView) { firstPaint = true; render(lastView); }
+  // 切替の通知だけは訳し直さない。「この時点で○○に切り替えた」という
+  // 出来事の記録なので、後から書き換えると履歴が全部同じ文言になる。
   addMsg('agent', { text: t('chat.langSwitched') });
   input.focus();
 });
@@ -1651,7 +1709,7 @@ briefBtn.addEventListener('click', async () => {
       `/api/curricula/${CID}/briefing/status?lang=${currentLang()}`)).json();
     openBriefing(status.script || '');
   } catch (_) {
-    addMsg('agent', { text: t('brief.failed') });
+    addMsg('agent', { text: t('brief.failed'), key: 'brief.failed' });
   } finally {
     label.textContent = original;
     briefBtn.disabled = false;

@@ -41,9 +41,16 @@ const STRINGS = {
     'drop.main': 'ここに資料を落としてください',
     'drop.sub': 'PDF / 画像 / 音声 / テキスト、混ざっていて構いません',
 
-    'chat.greet':
-      'こんにちは。学習カリキュラムを一緒に作るパートナーです。\n'
-      + 'まず、手元にある資料をまとめて渡してください。'
+    'chat.askTopic':
+      'こんにちは。学習カリキュラムを一緒に作るパートナーです。\n\n'
+      + 'まず、**何を学びたいか**を教えてください。\n'
+      + 'ざっくりで構いません。「〜が分かるようになりたい」「〜を人に説明できるようになりたい」'
+      + 'のような言い方で大丈夫です。',
+    'chat.topicExample1': '自分の勘を人に説明できるようにしたい',
+    'chat.topicExample2': '仕事で使える形まで理解を深めたい',
+    'chat.askMaterials':
+      '「{topic}」ですね。\n\n'
+      + 'では、手元にある資料をまとめて渡してください。'
       + '講義PDF、走り書きのメモ、撮っただけの板書写真、聞き返していない音声メモ。'
       + '整理されていなくて構いません。散らかったままの方が、むしろ手がかりが多く残っています。',
     'chat.recap':
@@ -180,9 +187,16 @@ const STRINGS = {
     'drop.main': 'Drop your materials here',
     'drop.sub': 'PDF / images / audio / text — mixed formats are fine',
 
-    'chat.greet':
-      "Hello. I'm your partner for building a learning curriculum.\n"
-      + 'Start by handing me whatever you have: lecture PDFs, scribbled notes, '
+    'chat.askTopic':
+      "Hello. I'm your partner for building a learning curriculum.\n\n"
+      + 'First, tell me **what you want to learn**.\n'
+      + 'Rough is fine — something like "I want to understand X" or '
+      + '"I want to be able to explain X to other people".',
+    'chat.topicExample1': 'I want to explain my instincts to other people',
+    'chat.topicExample2': 'I want to understand this well enough to use it at work',
+    'chat.askMaterials':
+      'Got it — "{topic}".\n\n'
+      + 'Now hand me whatever material you have: lecture PDFs, scribbled notes, '
       + 'photos of a whiteboard you never revisited, voice memos you never played back. '
       + "It doesn't need to be organized. Messy material leaves more clues, not fewer.",
     'chat.recap':

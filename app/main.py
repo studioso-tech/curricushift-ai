@@ -267,6 +267,36 @@ def _index_evidence(curriculum_id: str, result) -> int:
         return 0
 
 
+class TopicRequest(BaseModel):
+    topic: str
+    lang: str = i18n.DEFAULT
+
+
+@app.post("/api/curricula/{curriculum_id}/topic")
+def set_topic(curriculum_id: str, body: TopicRequest) -> dict:
+    """学習テーマを受け取る。会話の最初の一手。
+
+    テーマは学習スロットの goal そのものなので、専用の入れ物を作らず
+    goal を先に埋める。資料を読む前に目的が分かっていると、
+    取り込みの時点で「何のための資料か」を踏まえて読める。
+
+    ラチェットで統合するので、後の分析が空を返してもここで得た目的は消えない。
+    """
+    topic = body.topic.strip()
+    if not topic:
+        raise HTTPException(status_code=400, detail="学習テーマが空です")
+
+    slots = knowledge.load_slots(curriculum_id)
+    slots.goal = topic
+    knowledge.save_slots(curriculum_id, slots)
+
+    return {
+        "curriculum_id": curriculum_id,
+        "goal": slots.goal,
+        "slots_missing": slots.missing(),
+    }
+
+
 @app.post("/api/curricula/{curriculum_id}/ingest")
 async def ingest(
     curriculum_id: str,
@@ -298,7 +328,11 @@ async def ingest(
             paths.append(str(dest))
 
         lang = i18n.normalize(lang)
-        result = ingest_multimodal(paths, lang=lang)
+
+        # 先に学習テーマを受け取っていれば、資料を読む前に渡す。
+        # 何のための資料かが分かっていると、拾うべき対応関係が絞れる。
+        topic = knowledge.load_slots(curriculum_id).goal
+        result = ingest_multimodal(paths, lang=lang, topic=topic)
 
         # --- 第3層（知識層）を構築する ---------------------------------
         # 語彙の対応関係を使い捨てにせず辞書として残す。
@@ -703,5 +737,23 @@ def delete_curriculum(curriculum_id: str) -> dict:
 # 静的ファイル（UI）。API ルートより後に mount する。
 # ---------------------------------------------------------------------------
 
+class RevalidatingStatic(StaticFiles):
+    """毎回サーバーへ問い合わせてから使わせる静的配信。
+
+    Cache-Control を付けないと、ブラウザは経験則で勝手にキャッシュし、
+    更新後も古い JS/CSS を再検証なしに使い続ける。実際にこれで
+    「サーバーは新しいファイルを配信しているのに画面が変わらない」
+    という状態が起きた。
+
+    no-cache は「使うな」ではなく「使う前に必ず確認しろ」の意味。
+    変わっていなければ 304 が返るだけなので転送量はほぼ増えない。
+    """
+
+    def file_response(self, *args, **kwargs):  # type: ignore[override]
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 if STATIC_DIR.exists():
-    app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
+    app.mount("/", RevalidatingStatic(directory=str(STATIC_DIR), html=True), name="static")

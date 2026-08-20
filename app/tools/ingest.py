@@ -151,12 +151,17 @@ def _client() -> genai.Client:
     )
 
 
-def ingest_multimodal(source_paths: list[str], lang: str = i18n.DEFAULT) -> IngestResult:
+def ingest_multimodal(
+    source_paths: list[str],
+    lang: str = i18n.DEFAULT,
+    topic: str | None = None,
+) -> IngestResult:
     """散らかった資料群を横断的に読み込み、資料「間」の構造を返す。
 
     Args:
         source_paths: PDF・画像・音声・テキストのパス一覧。種別は拡張子から判定する。
         lang: 出力言語（ja / en）。資料自体は元の言語のまま読む。
+        topic: 学習者が最初に述べた学習テーマ。分かっていれば拾う対応関係を絞れる。
 
     Returns:
         IngestResult。クラスタ・資料間の対応関係・欠落・学習者シグナルを含む。
@@ -167,7 +172,18 @@ def ingest_multimodal(source_paths: list[str], lang: str = i18n.DEFAULT) -> Inge
     if missing:
         raise FileNotFoundError(f"資料が見つかりません: {[str(p) for p in missing]}")
 
-    parts = [types.Part.from_text(text=PROMPT + i18n.output_directive(lang)), *_build_parts(paths)]
+    topic_block = (
+        f"\n\n## 学習者が学びたいと言っていること\n\n{topic}\n\n"
+        "この目的に効く対応関係を優先して拾ってください。\n"
+        "ただし目的に無関係でも、学習者が「説明できない」と書いている箇所は必ず拾います。\n"
+        "本人が気づいていない繋がりを見つけるのがこの工程の役割です。"
+        if topic else ""
+    )
+
+    parts = [
+        types.Part.from_text(text=PROMPT + topic_block + i18n.output_directive(lang)),
+        *_build_parts(paths),
+    ]
 
     response = _client().models.generate_content(
         model=settings.gemini_model,

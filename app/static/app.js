@@ -16,17 +16,19 @@
 
 const CID = new URLSearchParams(location.search).get('c') || 'demo';
 
-const NODE_W = 264;
-const NODE_H = 88;
-const GAP_X = 30;
-const GAP_Y = 82;
+// フォントを大きくしたぶん、カードも広げる。
+// ここを据え置くとタイトルが2行に収まらず、末尾が … で切れてしまう。
+const NODE_W = 296;
+const NODE_H = 96;
+const GAP_X = 32;
+const GAP_Y = 86;
 const PAD = 32;
-const REF_GAP = 64;
+const REF_GAP = 68;
 
 // カード内の余白と、順序バッジのために空けておく幅。
 // ここを確保しないとタイトルがバッジの下に潜り込む。
-const PAD_X = 16;
-const BADGE_W = 34;
+const PAD_X = 18;
+const BADGE_W = 38;
 const TITLE_MAX_LINES = 2;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -196,10 +198,40 @@ function setBusy(busy) {
   attachBtn.disabled = busy;
 }
 
+/* 会話の入口は「何を学びたいか」から。
+ *
+ * いきなり資料を求めると、学習者は何を渡せばいいか判断できない。
+ * また、目的が分かってから資料を読む方が、拾うべき対応関係を絞れる。
+ * ここで得たテーマは学習スロットの goal をそのまま埋める。
+ */
 function greet() {
-  phase = 'idle';
-  const { col } = addMsg('agent', { text: t('chat.greet') });
-  addDropInvite(col);
+  phase = 'topic';
+  const { col } = addMsg('agent', { text: t('chat.askTopic') });
+  addChoices(col, [t('chat.topicExample1'), t('chat.topicExample2')], (picked) => {
+    submitTopic(picked);
+  });
+  input.focus();
+}
+
+async function submitTopic(topic) {
+  addMsg('user', { text: topic });
+  setBusy(true);
+  try {
+    const res = await fetch(`/api/curricula/${CID}/topic`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic, lang: currentLang() }),
+    });
+    if (!res.ok) throw new Error('failed');
+    phase = 'idle';
+    const { col } = addMsg('agent', { text: t('chat.askMaterials', { topic }) });
+    addDropInvite(col);
+  } catch (err) {
+    addMsg('agent', { text: t('err.network', { e: err }) });
+  } finally {
+    setBusy(false);
+    input.focus();
+  }
 }
 
 /** よく使う申告のショートカット。押すと本文の発話として送られる。 */
@@ -373,6 +405,12 @@ async function buildCurriculum() {
 
 async function sendUtterance(text) {
   if (!text.trim()) return;
+
+  // 会話の最初。入力は学習テーマとして扱う。
+  if (phase === 'topic') {
+    submitTopic(text.trim());
+    return;
+  }
 
   // 逆質問に答えている途中なら、自由記述もその回答として扱う
   if (phase === 'asking') {
@@ -663,8 +701,22 @@ window.addEventListener('drop', (e) => {
  * 勝手に作り直すことになるため。切り替え後の応答から新しい言語になる。
  */
 
-document.getElementById('lang').addEventListener('click', () => {
-  setLang(currentLang() === 'ja' ? 'en' : 'ja');
+const langToggle = document.querySelector('.lang-toggle');
+
+function syncLangToggle() {
+  langToggle.querySelectorAll('button').forEach(b => {
+    const active = b.dataset.lang === currentLang();
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+langToggle.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-lang]');
+  if (!btn || btn.dataset.lang === currentLang()) return;
+
+  setLang(btn.dataset.lang);
+  syncLangToggle();
   applyStaticStrings();
   syncSendLabel();
   renderStaged();
@@ -894,26 +946,26 @@ function render(view) {
 
     el('rect', { class: 'node-card', width: NODE_W, height: NODE_H, rx: 12 }, g);
     el('rect', {
-      class: 'node-accent', width: 4, height: NODE_H - 24, x: 0, y: 12, rx: 2,
+      class: 'node-accent', width: 4, height: NODE_H - 26, x: 0, y: 13, rx: 2,
       fill: n.is_reference ? 'var(--text-faint)' : `var(--t-${n.type})`,
     }, g);
 
     // 順序バッジを先に置き、その分の幅をタイトルから差し引く
     const hasBadge = !!n.order;
     if (hasBadge) {
-      const cx = NODE_W - 21, cy = 21;
-      el('circle', { class: 'order-badge' + (n.order === 1 ? ' is-next' : ''), cx, cy, r: 12 }, g);
+      const cx = NODE_W - 23, cy = 23;
+      el('circle', { class: 'order-badge' + (n.order === 1 ? ' is-next' : ''), cx, cy, r: 13 }, g);
       // 変数名を t にしない。翻訳関数 t() を覆い隠してしまう。
       const badge = el('text', {
         class: 'order-num' + (n.order === 1 ? ' is-next' : ''),
-        x: cx, y: cy + 4, 'text-anchor': 'middle',
+        x: cx, y: cy + 4.5, 'text-anchor': 'middle',
       }, g);
       badge.textContent = n.order;
     }
 
     const titleW = NODE_W - PAD_X * 2 - (hasBadge ? BADGE_W : 0);
     drawLines(g, fitLines(n.title, titleW, TITLE_MAX_LINES, 'node-title'),
-              'node-title', PAD_X, 27, 17);
+              'node-title', PAD_X, 30, 19);
 
     const hasVideo = !!(videoState[n.id] && videoState[n.id].available);
     const metaFull = [nodeTypeLabel(n.type),
@@ -921,12 +973,12 @@ function render(view) {
                       n.minutes ? `${n.minutes}${t('count.minutes')}` : null]
                      .filter(Boolean).join(' · ');
     const metaW = NODE_W - PAD_X * 2 - (hasVideo ? 30 : 0);
-    drawLines(g, fitLines(metaFull, metaW, 1, 'node-meta'), 'node-meta', PAD_X, NODE_H - 16, 0);
+    drawLines(g, fitLines(metaFull, metaW, 1, 'node-meta'), 'node-meta', PAD_X, NODE_H - 18, 0);
 
     if (hasVideo) {
-      const cx = NODE_W - 22, cy = NODE_H - 21;
+      const cx = NODE_W - 24, cy = NODE_H - 24;
       const btn = el('g', { class: 'play-btn', 'data-node': n.id }, g);
-      el('circle', { cx, cy, r: 11 }, btn);
+      el('circle', { cx, cy, r: 12 }, btn);
       el('path', {
         class: 'play-tri',
         d: `M ${cx - 3.5} ${cy - 5} L ${cx + 5} ${cy} L ${cx - 3.5} ${cy + 5} Z`,
@@ -1421,6 +1473,7 @@ function connect() {
 (async function boot() {
   document.documentElement.setAttribute('lang', currentLang());
   applyStaticStrings();
+  syncLangToggle();
   syncSendLabel();
   await refreshVideoState();
   let view = null;
@@ -1438,6 +1491,7 @@ function connect() {
   }
   connect();
 })();
+
 
 
 

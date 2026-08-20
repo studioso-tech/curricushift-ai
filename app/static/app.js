@@ -1,4 +1,4 @@
-/* CurricuShift AI — 画面ロジック
+/* Wayfinder — 画面ロジック
  *
  * 設計上の要点:
  *

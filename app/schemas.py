@@ -100,6 +100,11 @@ class MutationTrigger(str, Enum):
     EXISTING_EXPERTISE = "existing_expertise"       # 既存知識の検出による剪定
     SOURCE_UPDATED = "source_updated"               # 知識源の更新（エージェント自律）
 
+    # 理解度チェックの結果から、学習者が言葉にする前に検出したもの。
+    # 「難しい」と言えるのは、難しいと自覚できた人だけ。
+    # つまずきの多くは自覚の前に採点結果として現れる。
+    QUIZ_FAILURE = "quiz_failure_signal"            # 同じノードで要点を落とし続けている
+
     # 変更が不要だった場合。これを用意しないと、NO_CHANGE のときにモデルが
     # 実在しないトリガー（例:「ペース変更要求」）を選んで履歴に嘘が残る。
     NONE = "none"

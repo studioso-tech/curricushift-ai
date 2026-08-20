@@ -698,3 +698,25 @@ body {
 }
 
 
+
+
+/* 答案からカリキュラムが変わったことの告知。
+   構造を黙って変えられると不信になるので、必ず目立たせて理由を添える。 */
+.quiz-adapt {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--accent-dim);
+  background: color-mix(in srgb, var(--accent-dim) 10%, transparent);
+}
+.quiz-adapt-head {
+  margin: 0 0 4px;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--accent);
+}
+.quiz-adapt-why {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+}

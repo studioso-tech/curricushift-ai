@@ -1352,6 +1352,34 @@ function renderGrade(box, r) {
     by.textContent = t('quiz.gradedBy', { by: r.graded_by });
     box.appendChild(by);
   }
+
+  // 答案からつまずきを検出して、カリキュラム自体が変わった場合。
+  // 黙って構造だけ変えてはいけない。何がなぜ変わったかを必ず添える。
+  if (r.adaptation && r.adaptation.mutated) {
+    const ad = document.createElement('div');
+    ad.className = 'quiz-adapt';
+
+    const head = document.createElement('p');
+    head.className = 'quiz-adapt-head';
+    head.textContent = t('quiz.adapted');
+    ad.appendChild(head);
+
+    const why = document.createElement('p');
+    why.className = 'quiz-adapt-why';
+    why.textContent = r.adaptation.message || '';
+    ad.appendChild(why);
+
+    box.appendChild(ad);
+
+    // 変化は地図でしか見えない。スライドを見ていたら地図へ戻す。
+    setStageMode('map');
+
+    // 会話の履歴にも残す。あとから経緯を追えるようにするため。
+    addMsg('agent', {
+      text: `${t('quiz.adapted')}
+${r.adaptation.message || ''}`,
+    });
+  }
 }
 
 /* ===================================================================

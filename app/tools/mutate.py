@@ -43,6 +43,7 @@ from app.schemas import (
     MutationPatch,
     MutationRecord,
     MutationResult,
+    MutationTrigger,
     MutationType,
     NodeStatus,
 )
@@ -66,6 +67,9 @@ PROMPT = """\
 
 「%(utterance)s」
 
+（発話が空の場合、判断の根拠は下の「観測された根拠」の節にあります。
+　発話が無いことを理由に NO_CHANGE を返さないでください。）
+
 ## 判断
 
 発話に以下のシグナルがあれば、対応するミューテーションを発行してください。
@@ -76,7 +80,7 @@ PROMPT = """\
 | 退屈・逸脱 | 理論はいい、実践を早く、順番を変えたい | PREREQ_REWIRE |
 | 既存知識の表明 | その分野は専門だ、実務でやっている、説明不要 | DEMOTE_TO_REFERENCE |
 | 外部制約 | 締切、出発日、来週まで、期日が決まった | PROMOTE_PRIORITY |
-| 目的の変化 | 人に教えたい、資料にしたい、использовать先が変わった | NODE_SPLIT または PREREQ_REWIRE |
+| 目的の変化 | 人に教えたい、資料にしたい、使い道が変わった | NODE_SPLIT または PREREQ_REWIRE |
 
 **どのシグナルも無ければ NO_CHANGE を返してください。**
 相槌・感想・単なる質問に対して構造を変えてはいけません。
@@ -337,15 +341,34 @@ def _generate(prompt: str) -> MutationPatch:
     return MutationPatch.model_validate_json(response.text)
 
 
+def _force(patch: MutationPatch, trigger: MutationTrigger | None) -> None:
+    """発話以外が起点のとき、trigger を呼び出し側の事実で上書きする。
+
+    モデルに選ばせると発話由来のトリガー（user_frustration_signal 等）を
+    選んでしまい、誰も何も言っていないのに「学習者が難しいと言った」と
+    履歴に残る。起点を知っているのは呼び出し側なので、そちらを優先する。
+    """
+    if trigger is not None and patch.mutation_type is not MutationType.NO_CHANGE:
+        patch.trigger = trigger
+
+
 def mutate_graph(
-    curriculum_id: str, user_utterance: str, lang: str = i18n.DEFAULT
+    curriculum_id: str,
+    user_utterance: str,
+    lang: str = i18n.DEFAULT,
+    evidence: str = "",
+    forced_trigger: MutationTrigger | None = None,
 ) -> MutationResult:
-    """学習者の発話を起点に DAG を実際に書き換える。
+    """学習者の発話、または観測された根拠を起点に DAG を実際に書き換える。
 
     Args:
         curriculum_id: 対象カリキュラムのID。
         user_utterance: ミューテーションの契機となった学習者の発話。
         lang: 出力言語（ja / en）。新設ノード名と変更理由がこの言語で生成される。
+        evidence: 発話以外の根拠（採点結果など）。発話と混ぜずに別節で渡す。
+            混ぜると「学習者がそう言った」という事実でない記録が履歴に残る。
+        forced_trigger: 根拠が発話でない場合の trigger。モデルに選ばせると
+            発話由来のトリガーを選んでしまい、履歴に嘘が残る。
 
     Returns:
         MutationResult。mutated が False のとき Firestore は一切変更されていない。
@@ -367,6 +390,7 @@ def mutate_graph(
 
     prompt = (
         PROMPT % {"graph": _render_graph(current), "utterance": user_utterance}
+        + evidence
         + knowledge
         + i18n.output_directive(lang)
     )
@@ -383,6 +407,7 @@ def mutate_graph(
         return problems, merged, changed
 
     patch = _generate(prompt)
+    _force(patch, forced_trigger)
     problems, merged, changed = check(patch)
 
     for _ in range(MAX_REPAIR_ATTEMPTS):
@@ -391,6 +416,7 @@ def mutate_graph(
         patch = _generate(
             prompt + REPAIR_SUFFIX % {"issues": "\n".join(f"- {p}" for p in problems)}
         )
+        _force(patch, forced_trigger)
         problems, merged, changed = check(patch)
 
     if problems:

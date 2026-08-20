@@ -126,6 +126,7 @@ const STRINGS = {
     'quiz.covered': '押さえられていた点',
     'quiz.missing': '触れられていなかった点',
     'quiz.gradedBy': '採点: {by}',
+    'quiz.adapted': 'あなたの答案から、カリキュラムを組み替えました',
     'quiz.failed': '設問を作れませんでした。',
 
     'brief.listen': '今日の分を聴く',
@@ -287,6 +288,7 @@ const STRINGS = {
     'quiz.covered': 'Points you covered',
     'quiz.missing': 'Points you missed',
     'quiz.gradedBy': 'graded by {by}',
+    'quiz.adapted': 'Your answers changed the curriculum',
     'quiz.failed': 'Could not write the questions.',
 
     'brief.listen': "Listen to today's steps",

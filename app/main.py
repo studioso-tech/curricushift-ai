@@ -532,6 +532,7 @@ def post_grade(curriculum_id: str, node_id: str, body: GradeRequest) -> dict:
     採点のたびに設問を作り直して基準を得る。デモの範囲では十分だが、
     本番運用では出題結果を保存して引き当てるべき（要点が毎回変わるため）。
     """
+    from app.tools import adapt
     from app.tools.quiz import generate_quiz, grade
 
     node = next((n for n in list_nodes(curriculum_id) if n.node_id == node_id), None)
@@ -544,7 +545,34 @@ def post_grade(curriculum_id: str, node_id: str, body: GradeRequest) -> dict:
         (q for q in quiz.questions if q.text == body.question_text), quiz.questions[0]
     )
     result = grade(question, body.answer, lang=lang)
-    return result.model_dump(mode="json")
+
+    # --- 採点結果をカリキュラムへ還す ------------------------------------
+    # ここが無いと、学習者が自分でつまずきを自覚して言葉にするまで
+    # カリキュラムは動かない。答案から先に検出する。
+    #
+    # 証拠が足りなければ adaptation は None になる。1問のミスで
+    # 構造が変わると、学習者の足元でグラフが暴れることになる。
+    payload = result.model_dump(mode="json")
+    adaptation = adapt.record_and_maybe_adapt(
+        curriculum_id,
+        node_id=node_id,
+        node_title=node.title,
+        question=question.text,
+        covered=result.covered,
+        missing=result.missing,
+        lang=lang,
+    )
+    if adaptation is not None:
+        # グラフの再描画は SSE 側が Firestore の書き込みを見て行う。
+        # ここで返すのは、なぜ変わったかを学習者へ伝えるための文言だけ。
+        payload["adaptation"] = {
+            "mutated": True,
+            "message": adaptation.message,
+            "mutation_type": adaptation.patch.mutation_type.value,
+            "trigger": adaptation.patch.trigger.value,
+            "node_count_after": adaptation.node_count_after,
+        }
+    return payload
 
 
 # ---------------------------------------------------------------------------

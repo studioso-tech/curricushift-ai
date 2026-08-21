@@ -1,0 +1,6 @@
+# 収録用。本番イメージには入れない（Dockerfile は requirements.txt だけを使う）。
+# scripts/record_demo.py がブラウザを操作して録画するために必要。
+#
+#   .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+#   .\.venv\Scripts\python.exe -m playwright install chromium
+playwright

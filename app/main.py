@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 import shutil
 import tempfile
 from pathlib import Path
@@ -33,7 +33,7 @@ from app import local_tls
 # Google のクライアントを import する前に呼ぶ必要がある
 local_tls.apply()
 
-from app import i18n, knowledge  # noqa: E402
+from app import i18n, knowledge, ledger  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.firestore_client import (  # noqa: E402
     curriculum_ref,
@@ -135,6 +135,64 @@ def _view_or_empty(curriculum_id: str) -> dict:
     """
     view, _ = _build(curriculum_id)
     return view
+
+
+# ---------------------------------------------------------------------------
+# 課金の伴う処理の入口
+# ---------------------------------------------------------------------------
+
+
+def _subject(request: Request) -> str:
+    """「誰の使用か」を決める。
+
+    今は認証が無いので、画面が localStorage で持つ匿名IDを見る。
+    無ければ接続元IPに落とす。IPは共有されることがあるので精度は落ちるが、
+    IDを消して回る使い方に対してはこちらの方が効く。
+
+    課金を導入する際は、ここを RevenueCat の app_user_id に差し替えれば足りる。
+    """
+    anon = request.headers.get("X-Wayfinder-User", "").strip()
+    if anon:
+        return f"anon:{anon[:64]}"
+    fwd = request.headers.get("X-Forwarded-For", "")
+    ip = fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")
+    return f"ip:{ip}"
+
+
+@contextmanager
+def spend(request: Request, kind: str, *, curriculum_id: str = "", node_id: str = ""):
+    """枠を先に確保し、成功したら台帳へ記録する。
+
+    生成してから記録すると、上限を越えた分を後追いで知ることになる。
+    失敗した生成で利用者の枠を食わせないよう、例外時は必ず返す。
+    """
+    subject = _subject(request)
+    try:
+        amount = ledger.reserve(subject, kind)
+    except ledger.BudgetExceeded as exc:
+        # 429。使いすぎなのか全体が詰まっているのかで、画面の言い方が変わる。
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                "本日の生成上限に達しました。明日またお試しください。"
+                if exc.scope == "subject"
+                else "本日の全体上限に達しました。時間をおいてお試しください。"
+            ),
+            headers={"X-Budget-Scope": exc.scope},
+        ) from exc
+
+    try:
+        yield subject
+    except Exception:
+        ledger.release(subject, amount)
+        raise
+    ledger.record(subject, kind, amount, curriculum_id=curriculum_id, node_id=node_id)
+
+
+@app.get("/api/usage")
+def get_usage(request: Request, day: str | None = None) -> dict:
+    """本日の使用状況。運用の確認と、画面に残量を出すため。"""
+    return {"global": ledger.usage(day), "you": ledger.subject_usage(_subject(request), day)}
 
 
 @app.get("/api/curricula/{curriculum_id}/graph")
@@ -494,7 +552,7 @@ def build(curriculum_id: str, body: BuildRequest) -> dict:
 
 
 @app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/quiz")
-def get_quiz(curriculum_id: str, node_id: str, lang: str = i18n.DEFAULT) -> dict:
+def get_quiz(request: Request, curriculum_id: str, node_id: str, lang: str = i18n.DEFAULT) -> dict:
     """ノードの理解度確認クイズを出す。"""
     from app import gemma
     from app.tools.quiz import generate_quiz
@@ -509,7 +567,8 @@ def get_quiz(curriculum_id: str, node_id: str, lang: str = i18n.DEFAULT) -> dict
     if node is None:
         raise HTTPException(status_code=404, detail=f"ノード {node_id} が見つかりません")
 
-    quiz = generate_quiz(node, lang=i18n.normalize(lang))
+    with spend(request, "quiz", curriculum_id=curriculum_id, node_id=node_id):
+        quiz = generate_quiz(node, lang=i18n.normalize(lang))
     # expected_points は答え合わせの基準なので学習者には返さない。
     # 返すと画面のソースを見れば答えが分かってしまう。
     return {
@@ -640,7 +699,8 @@ class ReviewRequest(BaseModel):
 
 @app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/cards")
 def get_cards(
-    curriculum_id: str, node_id: str, generate: bool = False, lang: str = i18n.DEFAULT
+    request: Request, curriculum_id: str, node_id: str,
+    generate: bool = False, lang: str = i18n.DEFAULT,
 ) -> dict:
     """ステップのフラッシュカード。既定では生成しない。
 
@@ -654,7 +714,8 @@ def get_cards(
     if not mine:
         if not generate:
             raise HTTPException(status_code=404, detail="カードはまだ生成されていません")
-        mine = cards_mod.ensure_cards(curriculum_id, node, lang=i18n.normalize(lang))
+        with spend(request, "cards", curriculum_id=curriculum_id, node_id=node_id):
+            mine = cards_mod.ensure_cards(curriculum_id, node, lang=i18n.normalize(lang))
 
     # back（答え）も返す。カードは自分でめくって自己採点するものなので、
     # 答えを隠してサーバーへ問い合わせる作りにすると、めくるたびに待ちが入る。
@@ -749,7 +810,8 @@ def list_visuals(curriculum_id: str) -> dict:
 
 @app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/diagram")
 def get_diagram(
-    curriculum_id: str, node_id: str, generate: bool = False, lang: str = i18n.DEFAULT
+    request: Request, curriculum_id: str, node_id: str,
+    generate: bool = False, lang: str = i18n.DEFAULT,
 ):
     """ステップの図解（SVG）。既定では生成しない。"""
     from app.tools.visual import diagram_path, generate_diagram
@@ -761,12 +823,13 @@ def get_diagram(
         raise HTTPException(status_code=404, detail="図解はまだ生成されていません")
 
     node = _find_node(curriculum_id, node_id)
-    out, _ = generate_diagram(node, lang=i18n.normalize(lang))
+    with spend(request, "diagram", curriculum_id=curriculum_id, node_id=node_id):
+        out, _ = generate_diagram(node, lang=i18n.normalize(lang))
     return FileResponse(str(out), media_type="image/svg+xml")
 
 
 @app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/illustration")
-def get_illustration(curriculum_id: str, node_id: str, generate: bool = False):
+def get_illustration(request: Request, curriculum_id: str, node_id: str, generate: bool = False):
     """ステップの挿絵（画像）。既定では生成しない。"""
     from app.tools.visual import generate_illustration, image_path
 
@@ -777,7 +840,8 @@ def get_illustration(curriculum_id: str, node_id: str, generate: bool = False):
         raise HTTPException(status_code=404, detail="挿絵はまだ生成されていません")
 
     node = _find_node(curriculum_id, node_id)
-    out, _ = generate_illustration(node)
+    with spend(request, "illustration", curriculum_id=curriculum_id, node_id=node_id):
+        out, _ = generate_illustration(node)
     return FileResponse(str(out), media_type="image/jpeg")
 
 
@@ -787,7 +851,7 @@ def get_illustration(curriculum_id: str, node_id: str, generate: bool = False):
 
 
 @app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/video")
-def get_concept_video(curriculum_id: str, node_id: str, generate: bool = False):
+def get_concept_video(request: Request, curriculum_id: str, node_id: str, generate: bool = False):
     """ノードの概念解説動画を返す。
 
     Veo は秒課金なので、既定では **生成しない**。キャッシュがあれば返し、
@@ -819,7 +883,8 @@ def get_concept_video(curriculum_id: str, node_id: str, generate: bool = False):
             detail=f"種別 {node.type.value} のノードは動画生成の対象外です",
         )
 
-    video = generate_concept_video(node)
+    with spend(request, "veo", curriculum_id=curriculum_id, node_id=node_id):
+        video = generate_concept_video(node)
     return FileResponse(str(video.path), media_type="video/mp4")
 
 

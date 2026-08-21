@@ -95,6 +95,41 @@ function setEmptyVisible(show) {
   openingTimer = setTimeout(hide, remain);
 }
 
+
+/* ===================================================================
+   利用者の識別と、生成上限
+
+   認証が無いので、この端末を表す匿名IDを1つ作って持ち回る。
+   個人を特定するものではなく、「同じ端末からの使いすぎ」を数えるためだけの値。
+   サーバー側は、これが無ければ接続元IPに落として数える。
+   =================================================================== */
+
+const USER_KEY = 'wayfinder.uid';
+
+function currentUser() {
+  let id = localStorage.getItem(USER_KEY);
+  if (!id) {
+    id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random())
+      .replace(/-/g, '').slice(0, 24);
+    localStorage.setItem(USER_KEY, id);
+  }
+  return id;
+}
+
+/** 生成を伴う取得。上限に達していれば 429 が返る。 */
+function withUser(headers = {}) {
+  return { ...headers, 'X-Wayfinder-User': currentUser() };
+}
+
+/** 429 だったら理由を会話欄に出す。それ以外は false を返して呼び出し側に任せる。 */
+async function handleBudget(res) {
+  if (res.status !== 429) return false;
+  let detail = '';
+  try { detail = (await res.clone().json()).detail || ''; } catch (_) { /* 本文が無い */ }
+  addMsg('agent', { text: detail || t('budget.reached') });
+  return true;
+}
+
 const svg = document.getElementById('canvas');
 const cardsBox = document.getElementById('cards');
 const dueBadge = document.getElementById('due-badge');
@@ -397,7 +432,7 @@ async function uploadFiles(files, note = '') {
   fd.append('lang', currentLang());
 
   try {
-    const res = await fetch(`/api/curricula/${CID}/ingest`, { method: 'POST', body: fd });
+    const res = await fetch(`/api/curricula/${CID}/ingest`, { method: 'POST', body: fd, headers: withUser() });
     const data = await readBody(res);
     thinking.remove();
 
@@ -1647,12 +1682,14 @@ function renderVisual(node, kind, box) {
 }
 
 async function generateVisual(node, kind, box, btn) {
+  const before = btn.textContent;
   btn.disabled = true;
   btn.textContent = t('slide.generating');
   try {
     const url = `/api/curricula/${CID}/nodes/${encodeURIComponent(node.id)}/`
       + `${kind}?generate=true&lang=${currentLang()}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: withUser() });
+    if (await handleBudget(res)) { btn.textContent = before; btn.disabled = false; return; }
     if (!res.ok) throw new Error('failed');
     if (!visualState[node.id]) visualState[node.id] = {};
     visualState[node.id][kind] = true;
@@ -1701,7 +1738,9 @@ briefBtn.addEventListener('click', async () => {
     if (res.status === 404) {
       label.textContent = t('brief.generating');
       res = await fetch(
-        `/api/curricula/${CID}/briefing?lang=${currentLang()}&generate=true`);
+        `/api/curricula/${CID}/briefing?lang=${currentLang()}&generate=true`,
+        { headers: withUser() });
+      if (await handleBudget(res)) { label.textContent = t('brief.listen'); return; }
     }
     if (!res.ok) throw new Error('failed');
 
@@ -1947,7 +1986,8 @@ function showReviewEnd(message, offerGenerate) {
     try {
       const res = await fetch(
         `/api/curricula/${CID}/nodes/${encodeURIComponent(node.id)}/cards`
-        + `?generate=true&lang=${currentLang()}`);
+        + `?generate=true&lang=${currentLang()}`, { headers: withUser() });
+      if (await handleBudget(res)) { btn.disabled = false; btn.textContent = t('cards.make', { title: node.title }); return; }
       if (!res.ok) throw new Error(await res.text());
       await refreshDueBadge();
       startReview();

@@ -98,6 +98,7 @@ const STRINGS = {
     'diff.more': 'ほか {n} 件',
     'diff.steps': '{n} ステップ',
 
+    'budget.reached': '本日の生成上限に達しました。明日またお試しください。',
     'mode.cards': '復習',
     'cards.flip': '答えを見る',
     'cards.forgot': '忘れた',
@@ -264,6 +265,7 @@ const STRINGS = {
     'diff.steps': '{n} steps',
 
 
+    'budget.reached': "You've reached today's generation limit. Please try again tomorrow.",
     'mode.cards': 'Review',
     'cards.flip': 'Show the answer',
     'cards.forgot': 'Forgot',

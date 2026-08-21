@@ -20,6 +20,7 @@ from google import genai
 from google.genai import types
 
 from app import i18n
+from app import retry
 from app.config import settings
 from app.schemas import IngestResult, ProbeResult
 
@@ -129,7 +130,9 @@ def socratic_probe(
         + i18n.output_directive(lang)
     )
 
-    response = _client().models.generate_content(
+    response = retry.generate(
+        _client(), what="逆質問の生成",
+        
         model=settings.gemini_model,
         contents=prompt,
         config=types.GenerateContentConfig(

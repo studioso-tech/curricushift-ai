@@ -18,6 +18,7 @@ from google import genai
 from google.genai import types
 
 from app import graph, i18n
+from app import retry
 from app.config import settings
 from app.firestore_client import list_nodes, nodes_ref, save_curriculum, save_nodes
 from app.schemas import (
@@ -104,7 +105,9 @@ def _client() -> genai.Client:
 
 
 def _generate(prompt: str) -> InitialCurriculumPlan:
-    response = _client().models.generate_content(
+    response = retry.generate(
+        _client(), what="カリキュラム生成",
+        
         model=settings.gemini_model,
         contents=prompt,
         config=types.GenerateContentConfig(

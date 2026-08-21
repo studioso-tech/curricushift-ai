@@ -29,6 +29,7 @@ from google.genai import types
 
 from app import graph, i18n
 from app import knowledge as knowledge_layer
+from app import retry
 from app.config import settings
 from app.firestore_client import (
     get_curriculum,
@@ -326,7 +327,9 @@ def _render_graph(nodes: list[CurriculumNode]) -> str:
 
 
 def _generate(prompt: str) -> MutationPatch:
-    response = _client().models.generate_content(
+    response = retry.generate(
+        _client(), what="カリキュラムの変異",
+        
         model=settings.gemini_model,
         contents=prompt,
         config=types.GenerateContentConfig(

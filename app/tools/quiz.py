@@ -26,6 +26,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from app import gemma, i18n
+from app import retry
 from app.config import settings
 from app.schemas import CurriculumNode
 
@@ -136,7 +137,9 @@ def generate_quiz(node: CurriculumNode, lang: str = i18n.DEFAULT) -> Quiz:
         "count": QUESTION_COUNT,
     } + i18n.output_directive(lang)
 
-    response = _client().models.generate_content(
+    response = retry.generate(
+        _client(), what="クイズの出題",
+        
         model=settings.gemini_model,
         contents=prompt,
         config=types.GenerateContentConfig(

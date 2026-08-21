@@ -199,8 +199,6 @@ def phase_a(browser) -> None:
     answer_probes(page)
 
     print("  カリキュラム生成中…")
-    page.wait_for_function("() => document.querySelectorAll('#canvas .node').length > 0",
-                           timeout=180_000)
     n = node_count(page)
     print(f"  ノード {n} 個")
     if n < 5:
@@ -211,23 +209,46 @@ def phase_a(browser) -> None:
     print("=== 段階A 完了。この状態は壊さないこと ===")
 
 
-def answer_probes(page: Page) -> None:
-    """逆質問に答える。選択肢が出ていれば使わず、必ず自分の文で答える。
+def answer_probes(page: Page, rounds: int = 4) -> None:
+    """逆質問に答え、カリキュラムが立ち上がるまで続ける。
 
-    選択肢を押すと定型文になり、生成されるカリキュラムが浅くなる。
+    質問が何問返るかは決まっていない。実測で2問のこともあれば3問のこともあり、
+    しかも**2問目以降は「考え中」が出ないことがある**。回数や表示を前提にすると
+    そこで崩れる（実際に、答え終わる前に打ち込んで生成に至らなかった）。
+
+    そこで「ノードが出るまで、訊かれたら答える」だけの作りにしてある。
+
+    選択肢は押さず、必ず自分の文で答える。選択肢は定型文なので、
+    生成されるカリキュラムが浅くなる。
     """
-    for answer in (ANSWER_1, ANSWER_2):
-        if page.locator("#input").is_disabled():
-            page.wait_for_function("() => !document.querySelector('#input').disabled",
-                                   timeout=120_000)
-        type_slowly(page, "#input", answer, delay=0)
-        page.click("#send")
-        try:
-            wait_settled(page, 240_000)
-        except Exception:
-            page.wait_for_timeout(3000)
+    answers = [ANSWER_1, ANSWER_2,
+               "Around ten hours a week. No fixed deadline, but sooner is better.",
+               "Start wherever you think is most useful."]
+
+    for i in range(rounds):
         if node_count(page) > 0:
             return
+        page.wait_for_function("() => !document.querySelector('#input').disabled",
+                               timeout=120_000)
+        before = page.eval_on_selector_all("#log .msg.agent .body:not(.thinking)",
+                                           "els => els.length")
+        type_slowly(page, "#input", answers[min(i, len(answers) - 1)], delay=0)
+        page.click("#send")
+
+        # 「新しい応答が出た」か「ノードが出た」かのどちらかを待つ。
+        # 考え中の吹き出しは出ないことがあるので、当てにしない。
+        try:
+            page.wait_for_function(
+                "n => document.querySelectorAll('#canvas .node').length > 0"
+                " || document.querySelectorAll('#log .msg.agent .body:not(.thinking)').length > n",
+                arg=before, timeout=240_000)
+        except Exception:
+            pass
+        page.wait_for_timeout(3000)
+
+    if node_count(page) == 0:
+        fail(f"逆質問に{rounds}回答えてもカリキュラムが立ち上がらなかった。"
+             f"最後の応答: {agent_texts(page)[-1][:120] if agent_texts(page) else '(なし)'}")
 
 
 def pregenerate() -> None:
@@ -556,8 +577,6 @@ def cut_02_03(page: Page) -> float:
     boundary = time.time() - start   # ここまでがカット2
 
     answer_probes(page)
-    page.wait_for_function("() => document.querySelectorAll('#canvas .node').length > 0",
-                           timeout=240_000)
     n = node_count(page)
     if n < 5:
         fail(f"カット3: ノードが {n} 個しかない")

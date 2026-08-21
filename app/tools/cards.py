@@ -33,6 +33,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from app import i18n
+from app import retry
 from app.config import settings
 from app.firestore_client import curriculum_ref
 from app.schemas import CurriculumNode, MutationResult, MutationTrigger
@@ -199,7 +200,9 @@ def generate_cards(
         prompt += _evidence_for(curriculum_id, node)
     prompt += i18n.output_directive(lang)
 
-    response = _client().models.generate_content(
+    response = retry.generate(
+        _client(), what="フラッシュカードの生成",
+        
         model=settings.gemini_model,
         contents=prompt,
         config=types.GenerateContentConfig(

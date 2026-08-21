@@ -26,6 +26,7 @@ from google import genai
 from google.genai import types
 
 from app import i18n
+from app import retry
 from app.config import settings
 from app.schemas import IngestResult, SourceKind
 
@@ -219,7 +220,9 @@ def ingest_multimodal(
         *_build_parts(paths),
     ]
 
-    response = _client().models.generate_content(
+    response = retry.generate(
+        _client(), what="資料の取り込み",
+        
         model=settings.gemini_model,
         contents=[types.Content(role="user", parts=parts)],
         config=types.GenerateContentConfig(

@@ -45,6 +45,14 @@ from pathlib import Path
 from playwright.sync_api import Page, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+# HTTP を直接叩く箇所があるため、Google のクライアントを触る前に通す。
+# ブラウザ側は自前の証明書ストアを使うので影響しないが、
+# Python からの呼び出しは Norton の傍受で落ちる（実際に落ちた）。
+from app import local_tls  # noqa: E402
+
+local_tls.apply()
 BASE = "https://curricushift-ey72bv777a-uc.a.run.app"
 OUT = ROOT / "media" / "demo_takes" / "cuts_final"
 
@@ -174,7 +182,7 @@ def phase_a(browser) -> None:
     subprocess.run([str(ROOT / ".venv/Scripts/python.exe"),
                     str(ROOT / "scripts/demo_reset.py")], check=True)
 
-    page = browser.new_context(viewport=VIEW).new_page()
+    page = new_page(browser.new_context(viewport=VIEW))
     boot(page, CID_MAIN)
     to_english(page)
 
@@ -283,8 +291,9 @@ def pregenerate() -> None:
     if not ordered:
         fail("事前生成: ノードが無い")
 
-    # 図解と挿絵は、スライドで見せる先頭2ステップぶん
-    for node in ordered[:2]:
+    # 図解と挿絵は多めに作る。スライドで1枚しか出せないと物足りない。
+    # 図解は $0.005、挿絵は $0.02。5ステップぶんでも $0.13 で収まる。
+    for node in ordered[:5]:
         nid = node["id"]
         print(f"    図解 {node['title'][:40]}…")
         call(f"/nodes/{nid}/diagram?generate=true&lang=en", 180)
@@ -312,6 +321,18 @@ def pregenerate() -> None:
 # 収録の枠組み
 # ---------------------------------------------------------------------------
 
+def new_page(ctx):
+    """英語で立ち上がるページを作る。
+
+    開いてから切り替えると、その数秒が日本語のまま映る。
+    実際にカット4〜9の冒頭が日本語で撮れていた。
+    画面は localStorage の値を見て起動するので、開く前に入れておけば
+    最初から英語で立ち上がり、切替の通知も出ない。
+    """
+    ctx.add_init_script("localStorage.setItem('curricushift.lang','en')")
+    return ctx.new_page()
+
+
 def record(browser, name: str, cid: str, body) -> Path:
     """1カットを撮る。body(page) の中身が収録される。"""
     tmp = OUT / f"_tmp_{name}"
@@ -321,7 +342,7 @@ def record(browser, name: str, cid: str, body) -> Path:
 
     ctx = browser.new_context(viewport=VIEW, record_video_dir=str(tmp),
                               record_video_size=VIEW)
-    page = ctx.new_page()
+    page = new_page(ctx)
     started = time.time()
     try:
         boot(page, cid)
@@ -356,7 +377,7 @@ def record_and_split(browser) -> None:
 
     ctx = browser.new_context(viewport=VIEW, record_video_dir=str(tmp),
                               record_video_size=VIEW)
-    page = ctx.new_page()
+    page = new_page(ctx)
     try:
         boot(page, CID_TAKE)
         to_english(page)
@@ -503,7 +524,7 @@ def cut_07(page: Page) -> None:
     page.click('#stage-mode button[data-mode="slide"]')
     page.wait_for_timeout(1200)
 
-    for i, nid in enumerate(ready[:2]):
+    for i, nid in enumerate(ready[:4]):
         moved = page.evaluate("""(id) => {
             const list = slideNodes();
             const at = list.findIndex(n => n.id === id);
@@ -516,7 +537,7 @@ def cut_07(page: Page) -> None:
         page.wait_for_selector(".slide-visual svg", timeout=20_000)
         if page.locator('.slide-actions button:has-text("Create the")').count():
             fail(f"カット7: {nid} に未生成の要素がある")
-        page.wait_for_timeout(7000 if i == 0 else 6000)
+        page.wait_for_timeout(6000 if i == 0 else 4500)
 
     if page.locator("#briefing").is_visible():
         page.click("#briefing")

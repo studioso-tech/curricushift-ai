@@ -68,12 +68,25 @@ const OPENING_MIN_MS = 2600;
 const bootAt = performance.now();
 let openingDone = false;
 let openingTimer = null;
+// オープニングを実際に出したか。出していないなら引っ込める演出も要らない。
+let openingShown = false;
 
 /** オープニング画面の出し入れ。初回だけ最低表示時間を守る。 */
 function setEmptyVisible(show) {
   if (show) {
     clearTimeout(openingTimer);
+    openingShown = true;
     stageEmpty.classList.remove('hidden', 'is-leaving');
+    return;
+  }
+
+  // 既にカリキュラムがある人には、そもそもオープニングを見せない。
+  // 最低表示時間を無条件に効かせていたため、地図の上に大きな犬と
+  // 「右の会話から始めてください」が2.6秒かぶさっていた（収録で発覚）。
+  // 待つ意味があるのは「まだ何も無い」ときだけ。
+  if (!openingShown) {
+    stageEmpty.classList.add('hidden');
+    openingDone = true;
     return;
   }
 
@@ -1067,6 +1080,7 @@ function render(view) {
   // 先生役は、学習が始まっていれば地図・スライド・復習のどれでも右下に立つ。
   // カリキュラムが無い間はオープニングの全身が出ているので、そちらに任せる。
   tutor.classList.toggle('hidden', !hasNodes);
+  requestAnimationFrame(syncTutorClearance);
   renderLegend(view);
 
   if (!hasNodes) {
@@ -1237,7 +1251,10 @@ function renderLegend(view) {
 let resizeTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (lastView) { firstPaint = true; render(lastView); } }, 150);
+  resizeTimer = setTimeout(() => {
+    if (lastView) { firstPaint = true; render(lastView); }
+    syncTutorClearance();
+  }, 150);
 });
 
 /* ===================================================================
@@ -1600,6 +1617,33 @@ function slideNodes() {
     .sort((a, b) => a.order - b.order);
 }
 
+/** 先生役が本文に重なるなら引っ込める。
+ *
+ *  常に余白を空けておくと、本文が短いときに無駄な空白が残る。
+ *  重なる時だけ消す方が、どちらの場合も収まりが良い。
+ *  実際に、スライドの要約が犬の上まで伸びて読めなくなっていた。
+ */
+function syncTutorClearance() {
+  if (tutor.classList.contains('hidden')) return;
+
+  // 本文の下端が犬の上端に届いているかを見る。
+  const t = tutor.getBoundingClientRect();
+  const blockers = stageMode === 'slide'
+    ? ['.slide-side', '.slide-summary', '.slide-actions']
+    : stageMode === 'cards'
+      ? ['.card-face', '.cards-actions', '.cards-note']
+      : [];
+
+  const hit = blockers.some(sel => {
+    const el = document.querySelector(sel);
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0) return false;
+    return !(r.right < t.left || r.left > t.right || r.bottom < t.top || r.top > t.bottom);
+  });
+  tutor.classList.toggle('is-hidden', hit);
+}
+
 function setStageMode(mode, opts = {}) {
   stageMode = mode;
   modeToggle.querySelectorAll('button').forEach(b => {
@@ -1612,6 +1656,7 @@ function setStageMode(mode, opts = {}) {
   cardsBox.classList.toggle('hidden', mode !== 'cards');
   if (mode === 'slide') renderSlide(opts.index);
   if (mode === 'cards') startReview();
+  requestAnimationFrame(syncTutorClearance);
 }
 
 modeToggle.addEventListener('click', (e) => {
@@ -1648,6 +1693,7 @@ function renderSlide(index) {
   renderVisual(node, 'diagram', slideDiagram);
   renderVisual(node, 'illustration', slideIllust);
   renderSlideActions(node);
+  requestAnimationFrame(syncTutorClearance);
 }
 
 /** 図解・挿絵の枠。生成済みなら表示、無ければ生成ボタンを出す。 */

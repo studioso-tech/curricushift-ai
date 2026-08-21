@@ -438,7 +438,7 @@ def mutate_graph(
     # プロンプトで頼むだけでは適用率が100%にならないため、コード側でも通す。
     new_ids = {d.node_id for d in patch.new_nodes}
     if new_ids and book.entries:
-        knowledge_layer.anchor_nodes([n for n in merged if n.node_id in new_ids], book)
+        knowledge_layer.anchor_nodes([n for n in merged if n.node_id in new_ids], book, lang)
 
     _renumber_priority(merged, set(patch.promoted_node_ids))
     by_id = {n.node_id: n for n in merged}

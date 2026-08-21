@@ -92,7 +92,10 @@ def boot(page: Page, cid: str) -> None:
     """
     page.goto(f"{BASE}/?c={cid}", wait_until="load", timeout=120_000)
     page.wait_for_selector("#conn.conn-on", timeout=90_000)
-    page.wait_for_timeout(800)
+    # Web フォントが届く前に撮ると、文字がカードからはみ出したまま映る。
+    # 画面側でも待つようにしたが、収録側でも念のため確認する。
+    page.wait_for_function("() => document.fonts.status === 'loaded'", timeout=30_000)
+    page.wait_for_timeout(1200)
 
 
 def to_english(page: Page) -> None:
@@ -126,6 +129,18 @@ def close_overlay(page: Page) -> None:
     else:
         page.keyboard.press("Escape")
     page.wait_for_selector(".overlay", state="detached", timeout=8000)
+
+
+def wait_settled(page: Page, timeout: int) -> None:
+    """処理が終わるまで待つ。
+
+    「エージェントの発言が増えたか」で待つと、処理中に出る『考え中』の
+    吹き出しを新しい応答と取り違えて即座に返ってしまう（実際にそうなり、
+    取り込みのカットが19秒で終わった）。**考え中が消えたこと**で判定する。
+    """
+    page.wait_for_selector(".msg .body.thinking", timeout=15_000)   # 始まった
+    page.wait_for_selector(".msg .body.thinking", state="detached", timeout=timeout)
+    page.wait_for_timeout(1200)
 
 
 def node_count(page: Page) -> int:
@@ -178,10 +193,7 @@ def phase_a(browser) -> None:
     page.click("#send")
 
     print("  取り込み中（50〜90秒）…")
-    before = len(agent_texts(page))
-    page.wait_for_function("n => document.querySelectorAll('#log .msg.agent .body').length > n",
-                           arg=before, timeout=240_000)
-    page.wait_for_timeout(2000)
+    wait_settled(page, 300_000)
 
     print("  逆質問に回答…")
     answer_probes(page)
@@ -208,16 +220,12 @@ def answer_probes(page: Page) -> None:
         if page.locator("#input").is_disabled():
             page.wait_for_function("() => !document.querySelector('#input').disabled",
                                    timeout=120_000)
-        before = len(agent_texts(page))
         type_slowly(page, "#input", answer, delay=0)
         page.click("#send")
         try:
-            page.wait_for_function(
-                "n => document.querySelectorAll('#log .msg.agent .body').length > n",
-                arg=before, timeout=120_000)
+            wait_settled(page, 240_000)
         except Exception:
-            break
-        page.wait_for_timeout(1500)
+            page.wait_for_timeout(3000)
         if node_count(page) > 0:
             return
 
@@ -312,6 +320,47 @@ def record(browser, name: str, cid: str, body) -> Path:
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"  {name}.mp4  {mp4.stat().st_size // 1024} KB  実時間 {time.time()-started:.0f} 秒")
     return mp4
+
+
+def record_and_split(browser) -> None:
+    """カット2＋3を1本で撮り、境目で2つに割る。
+
+    続き物なので1セッションで撮る必要があるが、編集では別カットとして
+    扱いたい。撮ってから ffmpeg で割る。
+    """
+    tmp = OUT / "_tmp_0203"
+    if tmp.exists():
+        shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+
+    ctx = browser.new_context(viewport=VIEW, record_video_dir=str(tmp),
+                              record_video_size=VIEW)
+    page = ctx.new_page()
+    try:
+        boot(page, CID_TAKE)
+        to_english(page)
+        boundary = cut_02_03(page)
+    finally:
+        ctx.close()
+
+    webm = next(tmp.glob("*.webm"), None)
+    if webm is None:
+        fail("カット2/3: 動画が書き出されなかった")
+
+    # 収録開始から操作開始までのずれ（起動待ちのぶん）を足す
+    offset = 3.0
+    cut_at = boundary + offset
+    for name, args in (
+        ("cut_02_ingest", ["-t", f"{cut_at:.2f}"]),
+        ("cut_03_build", ["-ss", f"{cut_at:.2f}"]),
+    ):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(webm), *args,
+                        "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+                        "-pix_fmt", "yuv420p", str(OUT / f"{name}.mp4")], check=True)
+        f = OUT / f"{name}.mp4"
+        print(f"  {name}.mp4  {f.stat().st_size // 1024} KB")
+    shutil.rmtree(tmp, ignore_errors=True)
+
 
 
 # ---------------------------------------------------------------------------
@@ -411,17 +460,43 @@ def cut_06(page: Page) -> None:
 
 
 def cut_07(page: Page) -> None:
-    """出力の多様さ。段階Aで生成済みのものを見せるだけ。"""
+    """出力の多様さ。**生成済みのステップだけ**を見せる。
+
+    位置（1番目、2番目…）で選ぶと、変異でカリキュラムが組み替わった後に
+    未生成のステップへ行き着く。実際にそうなり、図解の代わりに
+    「Create the diagram」ボタンが映った。
+    どのステップに何があるかはサーバーが持っているので、それを見て選ぶ。
+    """
     close_overlay(page)
+
+    ready = page.evaluate("""async () => {
+        const r = await fetch(`/api/curricula/${CID}/visuals`);
+        const v = await r.json();
+        return Object.entries(v)
+          .filter(([, a]) => a.diagram && a.illustration)
+          .map(([id]) => id);
+    }""")
+    if not ready:
+        fail("カット7: 図解と挿絵が揃ったステップが無い。段階Aの事前生成をやり直すこと")
+
     page.click('#stage-mode button[data-mode="slide"]')
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(1200)
 
-    if page.locator('.slide-actions button:has-text("Create the")').count():
-        fail("カット7: まだ生成されていない要素がある。段階Aを先に完了すること")
+    for i, nid in enumerate(ready[:2]):
+        moved = page.evaluate("""(id) => {
+            const list = slideNodes();
+            const at = list.findIndex(n => n.id === id);
+            if (at < 0) return false;
+            setStageMode('slide', { index: at });
+            return true;
+        }""", nid)
+        if not moved:
+            continue
+        page.wait_for_selector(".slide-visual svg", timeout=20_000)
+        if page.locator('.slide-actions button:has-text("Create the")').count():
+            fail(f"カット7: {nid} に未生成の要素がある")
+        page.wait_for_timeout(7000 if i == 0 else 6000)
 
-    page.wait_for_timeout(5000)                       # 図解
-    page.locator('.slide .nav-btn[data-step="1"]').first.click()
-    page.wait_for_timeout(5000)                       # 次のステップ
     if page.locator("#briefing").is_visible():
         page.click("#briefing")
         page.wait_for_timeout(6000)
@@ -447,8 +522,22 @@ def cut_01(page: Page) -> None:
     page.wait_for_timeout(21_000)
 
 
-def cut_02(page: Page) -> None:
-    """資料の取り込み。実時間は50〜90秒。編集で早送りする前提。"""
+def cut_02_03(page: Page) -> float:
+    """資料の取り込みとカリキュラム生成を **1本で** 撮る。
+
+    逆質問の状態は画面側（pendingQuestions）にあり、サーバーには無い。
+    カットごとに新しいセッションを開くと、答えるべき質問が失われる。
+    実際に、別々に撮ろうとしてカット3が3分待って落ちた。
+
+    Returns:
+        カット2とカット3の境目（この動画の先頭からの秒数）。
+        あとで ffmpeg で2本に割る。
+    """
+    if node_count(page) > 0:
+        fail("カット2/3: カリキュラムが残っている。take_a を空にしてから撮ること")
+
+    start = time.time()
+
     type_slowly(page, "#input", TOPIC)
     page.click("#send")
     page.wait_for_timeout(3000)
@@ -458,23 +547,22 @@ def cut_02(page: Page) -> None:
     page.set_input_files("#picker", [str(ROOT / f) for f in FILES])
     page.wait_for_function("() => document.querySelectorAll('#staged li').length === 8",
                            timeout=25_000)
-    page.wait_for_timeout(3000)    # 8点並んだ状態を見せる
+    page.wait_for_timeout(3500)    # 8点並んだ状態を見せる
 
-    before = len(agent_texts(page))
     page.click("#send")
-    page.wait_for_function("n => document.querySelectorAll('#log .msg.agent .body').length > n",
-                           arg=before, timeout=240_000)
+    wait_settled(page, 300_000)    # 取り込み完了（逆質問が返る）
     page.wait_for_timeout(5000)
 
+    boundary = time.time() - start   # ここまでがカット2
 
-def cut_03(page: Page) -> None:
-    """カリキュラム生成。カット2の続きなので、同じ文脈から始める。"""
-    if node_count(page) > 0:
-        fail("カット3: 既にカリキュラムがある。カット2から続けて撮ること")
     answer_probes(page)
     page.wait_for_function("() => document.querySelectorAll('#canvas .node').length > 0",
-                           timeout=180_000)
+                           timeout=240_000)
+    n = node_count(page)
+    if n < 5:
+        fail(f"カット3: ノードが {n} 個しかない")
     page.wait_for_timeout(9000)
+    return boundary
 
 
 CUTS = {
@@ -484,8 +572,6 @@ CUTS = {
     7: ("cut_07_multimodal", CID_MAIN, cut_07),
     9: ("cut_09_closing", CID_MAIN, cut_09),
     1: ("cut_01_opening", CID_TAKE, cut_01),
-    2: ("cut_02_ingest", CID_TAKE, cut_02),
-    3: ("cut_03_build", CID_TAKE, cut_03),
 }
 
 
@@ -529,10 +615,10 @@ def main() -> int:
         if args.phase in ("c", "all"):
             print("\n=== 段階C：空の状態から収録（カット1,2,3）===")
             phase_c_prepare()
-            for i in (1, 2, 3):
-                name, cid, fn = CUTS[i]
-                print(f"  カット{i} …")
-                record(browser, name, cid, fn)
+            print("  カット1 …")
+            record(browser, "cut_01_opening", CID_TAKE, cut_01)
+            print("  カット2＋3（1本で撮って後で割る）…")
+            record_and_split(browser)
 
         browser.close()
 

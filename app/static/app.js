@@ -1854,6 +1854,19 @@ function connect() {
    =================================================================== */
 
 (async function boot() {
+  // 文字の収まりは getComputedTextLength() で実測して決めている。
+  // Web フォントが届く前に測ると、代替フォントの細い字で「収まる」と判定され、
+  // 本来のフォントに切り替わった瞬間にカードからはみ出す。
+  // 回線の遅い環境で実際に起きた（収録用のブラウザで再現）。
+  //
+  // 待ちきれなくても描画は始める。フォントが後から来た場合は下で描き直す。
+  try {
+    await Promise.race([
+      document.fonts.ready,
+      new Promise(r => setTimeout(r, 3000)),
+    ]);
+  } catch (_) { /* 対応していない環境では素通り */ }
+
   document.documentElement.setAttribute('lang', currentLang());
   applyStaticStrings();
   syncLangToggle();
@@ -1876,6 +1889,14 @@ function connect() {
     greet();
   }
   connect();
+
+  // フォントが遅れて届いた場合の描き直し。上の待ちを打ち切った後に
+  // 切り替わると、測り直さない限り崩れたままになる。
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      if (lastView) { firstPaint = true; render(lastView); }
+    });
+  }
 })();
 
 

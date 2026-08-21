@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 
+from app import i18n
 from app.firestore_client import curriculum_ref
 from app.schemas import (
     CurriculumNode,
@@ -145,7 +146,18 @@ def _normalize(s: str) -> str:
     return re.sub(r"[\s　、。，．・「」『』（）()\[\]【】:：]", "", s.lower())
 
 
-def anchor_nodes(nodes: list[CurriculumNode], book: VocabularyBook) -> int:
+def _anchor_text(hit: VocabularyEntry, lang: str) -> str:
+    """追記する一文。カリキュラムの言語で書く。"""
+    where = f"{hit.source_id}（{hit.locator}）" if hit.locator else hit.source_id
+    if i18n.normalize(lang) == "en":
+        where = f"{hit.source_id} ({hit.locator})" if hit.locator else hit.source_id
+        return f'This matches "{hit.learner_term}" in your {where}.'
+    return f"あなたの{where}の「{hit.learner_term}」に対応します。"
+
+
+def anchor_nodes(
+    nodes: list[CurriculumNode], book: VocabularyBook, lang: str = i18n.DEFAULT
+) -> int:
     """各ノードに、対応する学習者自身の言葉を機械的に結びつける。
 
     プロンプトで「学習者の言葉を併記して」と頼むだけでは適用率が100%にならない
@@ -154,6 +166,9 @@ def anchor_nodes(nodes: list[CurriculumNode], book: VocabularyBook) -> int:
 
     ノードのタイトルを書き換えることはしない。専門用語を学ぼうとしている
     学習者からタイトルの専門用語を奪うのは、目的に反する。
+
+    追記する文はカリキュラムの言語に合わせる。ここを日本語で固定していたため、
+    英語のカリキュラムの要約末尾に日本語が混ざっていた（実地で発覚）。
 
     Returns:
         アンカーを付けたノードの数。
@@ -177,7 +192,7 @@ def anchor_nodes(nodes: list[CurriculumNode], book: VocabularyBook) -> int:
             continue
         hit = best[1]
 
-        anchor = f"あなたの{hit.source_id}（{hit.locator}）の「{hit.learner_term}」に対応します。"
+        anchor = _anchor_text(hit, lang)
         if anchor in (node.summary or ""):
             continue
         node.summary = f"{node.summary}\n{anchor}" if node.summary else anchor

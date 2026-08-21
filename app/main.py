@@ -525,7 +525,7 @@ def build(curriculum_id: str, body: BuildRequest) -> dict:
 
     # プロンプトへの供給だけでは適用率が100%にならないので、
     # 生成後にコード側で学習者自身の言葉を結びつける。
-    anchored = knowledge.anchor_nodes(nodes, book)
+    anchored = knowledge.anchor_nodes(nodes, book, lang)
     if anchored:
         save_nodes(curriculum_id, nodes)
 

@@ -344,9 +344,13 @@ def record(browser, name: str, cid: str, body) -> Path:
                               record_video_size=VIEW)
     page = new_page(ctx)
     started = time.time()
+    ready = 0.0
     try:
         boot(page, cid)
         to_english(page)
+        # 録画はページを作った瞬間から始まっている。ここまでは
+        # 「Connecting…」「No curriculum yet」の空画面なので、後で切り落とす。
+        ready = time.time() - started
         body(page)
     finally:
         ctx.close()   # ここで初めて webm が書き出される
@@ -356,7 +360,8 @@ def record(browser, name: str, cid: str, body) -> Path:
         fail(f"{name}: 動画が書き出されなかった")
 
     mp4 = OUT / f"{name}.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(webm),
+    trim = ["-ss", f"{ready + 0.2:.2f}"] if ready > 0.5 else []
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *trim, "-i", str(webm),
                     "-c:v", "libx264", "-preset", "medium", "-crf", "20",
                     "-pix_fmt", "yuv420p", str(mp4)], check=True)
     shutil.rmtree(tmp, ignore_errors=True)

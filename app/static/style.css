@@ -830,3 +830,10 @@ body {
    余白を常に空けておくと、短い本文のときに無駄な空白が残る。
    重なる時だけ消す方が、どちらの場合も収まりが良い。 */
 .tutor.is-hidden { opacity: 0; pointer-events: none; }
+
+
+/* 図を用意している間の控えめな表示。ボタンではないので、押す必要はない */
+.gen-wait {
+  margin: 0; font-size: 14px; color: var(--text-faint);
+  font-family: "JetBrains Mono", monospace;
+}

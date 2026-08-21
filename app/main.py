@@ -789,6 +789,28 @@ def post_review(curriculum_id: str, body: ReviewRequest) -> dict:
     return out
 
 
+@app.get("/api/curricula/{curriculum_id}/media_plan")
+def get_media_plan(request: Request, curriculum_id: str, lang: str = i18n.DEFAULT) -> dict:
+    """各ステップに、どの形の資料が要るかの判断を返す。
+
+    単価で決めるのではなく、内容を見て決める。時間による変化そのものが
+    中身のステップだけが動画を要し、それ以外は図解の方が正確に伝わる。
+
+    判断は一度決めたら変えない。開くたびに揺れると、
+    昨日あった動画が今日は無い、ということが起きる。
+    """
+    from app.tools import media_plan
+
+    nodes = list_nodes(curriculum_id)
+    if not nodes:
+        return {"plans": {}}
+
+    with spend(request, "media_plan", curriculum_id=curriculum_id):
+        plans = media_plan.ensure(curriculum_id, nodes, lang=i18n.normalize(lang))
+
+    return {"plans": {k: v.model_dump(mode="json") for k, v in plans.items()}}
+
+
 @app.get("/api/curricula/{curriculum_id}/visuals")
 def list_visuals(curriculum_id: str) -> dict:
     """どのステップに図解・挿絵・動画があるかをまとめて返す。
@@ -877,10 +899,17 @@ def get_concept_video(request: Request, curriculum_id: str, node_id: str, genera
             headers={"X-Illustratable": "1" if is_illustratable(node) else "0"},
         )
 
-    if not is_illustratable(node):
+    # 動画が要るかは、種別ではなく内容で決めてある。
+    # 時間による変化そのものが中身のステップだけが動画を要する。
+    from app.tools import media_plan
+
+    plan = media_plan.load_all(curriculum_id).get(node_id)
+    allowed = plan.video if plan else is_illustratable(node)
+    if not allowed:
         raise HTTPException(
             status_code=400,
-            detail=f"種別 {node.type.value} のノードは動画生成の対象外です",
+            detail="このステップは静止画で足ります。動画が要るのは、"
+                   "時間による変化そのものが中身のときだけです",
         )
 
     with spend(request, "veo", curriculum_id=curriculum_id, node_id=node_id):

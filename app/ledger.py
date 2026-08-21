@@ -61,6 +61,7 @@ ESTIMATES: dict[str, float] = {
     "quiz": 0.010,
     "grade": 0.002,
     "cards": 0.010,
+    "media_plan": 0.010,   # ステップ数ぶんの短い判断
 }
 
 

@@ -1694,21 +1694,102 @@ function renderSlide(index) {
   renderVisual(node, 'illustration', slideIllust);
   renderSlideActions(node);
   requestAnimationFrame(syncTutorClearance);
+  prefetchNextVisual();
 }
 
 /** 図解・挿絵の枠。生成済みなら表示、無ければ生成ボタンを出す。 */
+/* ===================================================================
+   図は黙って用意する
+
+   文字だけの学習は続かない。図解は1枚 $0.005、挿絵は $0.02 と安く、
+   押させる理由がない。ステップを開いたら勝手に作る。
+
+   高いもの（概念動画 $0.90）だけは今までどおり明示的に押してもらう。
+   単価が3桁違うものを同じ扱いにはできない。
+
+   上限に達したときだけボタンに戻す。黙って何も出ないより、
+   「今日はここまで」と分かる方がよい。
+   =================================================================== */
+
+const generating = new Set();
+
+async function autoGenerate(node, kind, box) {
+  const key = `${node.id}:${kind}`;
+  if (generating.has(key)) return;
+  generating.add(key);
+
+  const wait = document.createElement('p');
+  wait.className = 'gen-wait';
+  wait.textContent = t('slide.generating');
+  box.appendChild(wait);
+
+  try {
+    const res = await fetch(
+      `/api/curricula/${CID}/nodes/${encodeURIComponent(node.id)}/${kind}`
+      + `?generate=true&lang=${currentLang()}`, { headers: withUser() });
+
+    if (res.status === 429) {
+      // 上限。ここだけは押してもらう形に戻す。
+      box.innerHTML = '';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'gen-btn';
+      btn.textContent = t(kind === 'diagram' ? 'slide.makeDiagram' : 'slide.makeIllust');
+      btn.addEventListener('click', () => generateVisual(node, kind, box, btn));
+      box.appendChild(btn);
+      return;
+    }
+    if (!res.ok) throw new Error('failed');
+
+    if (!visualState[node.id]) visualState[node.id] = {};
+    visualState[node.id][kind] = true;
+    renderVisual(node, kind, box);
+  } catch (_) {
+    box.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = 'gen-wait';
+    p.textContent = t('slide.failed');
+    box.appendChild(p);
+  } finally {
+    generating.delete(key);
+  }
+}
+
+/** 次のステップの図を先に作っておく。
+ *
+ *  読んでいる間に用意できていれば、送った瞬間に出る。
+ *  安い図解だけにする。挿絵まで先回りすると、見ないぶんまで作ることになる。
+ */
+function prefetchNextVisual() {
+  const list = slideNodes();
+  const next = list[slideIndex + 1];
+  if (!next) return;
+  if (visualState[next.id] && visualState[next.id].diagram) return;
+  const key = `${next.id}:diagram`;
+  if (generating.has(key)) return;
+  generating.add(key);
+  fetch(`/api/curricula/${CID}/nodes/${encodeURIComponent(next.id)}/diagram`
+        + `?generate=true&lang=${currentLang()}`, { headers: withUser() })
+    .then(r => {
+      if (r.ok) {
+        if (!visualState[next.id]) visualState[next.id] = {};
+        visualState[next.id].diagram = true;
+      }
+    })
+    .catch(() => {})
+    .finally(() => generating.delete(key));
+}
+
 function renderVisual(node, kind, box) {
   const have = visualState[node.id] && visualState[node.id][kind];
   box.innerHTML = '';
   box.classList.toggle('is-empty', !have);
 
   if (!have) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'gen-btn';
-    btn.textContent = t(kind === 'diagram' ? 'slide.makeDiagram' : 'slide.makeIllust');
-    btn.addEventListener('click', () => generateVisual(node, kind, box, btn));
-    box.appendChild(btn);
+    // 押されるまで作らない、では図が出ないまま終わる。
+    // 学習者はステップを開いた時点で図を見たいのであって、
+    // 「図解を作る」という作業を頼まれたいわけではない。
+    autoGenerate(node, kind, box);
     return;
   }
 

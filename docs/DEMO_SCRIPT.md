@@ -20,8 +20,8 @@ Demo & Production Readiness 30%**。4分は短いので、**どの場面がど�
 | **5. 答案による変異** | **1:42–2:22** | **Innovation（核心）** | **学習者が何も言っていないのに構造が変わる** |
 | **6. 忘却による再浮上** | **2:22–2:50** | **Innovation（核心）** | **時間の経過そのものがシグナルになる** |
 | 7. 出力の多様さ | 2:50–3:12 | Multimodal UX | 図解・挿絵・動画・音声が同じ知識から出る |
-| 8. アーキテクチャ | 3:12–3:45 | Architecture | 4層／3段フォールバック／構造化出力 |
-| 9. 締め | 3:45–4:00 | Production Readiness | 公開URLで今すぐ触れる |
+| 8. アーキテクチャ | 3:12–3:52 | Architecture | 4層／3段フォールバック／構造化出力／**コスト台帳** |
+| 9. 締め | 3:52–4:00 | Production Readiness | 公開URLで今すぐ触れる |
 
 **5と6が本命。**ここだけは尺を削らない。削るなら 2 と 7 を先に詰める。
 
@@ -237,7 +237,7 @@ Veo による**概念解説クリップ**、通勤中に聴ける**音声ブリ�
 
 ---
 
-## 8. アーキテクチャ — 3:12〜3:45
+## 8. アーキテクチャ — 3:12〜3:52
 
 **画面**: アーキテクチャ図（`docs/architecture.svg`）を全画面
 
@@ -251,6 +251,8 @@ Veo による**概念解説クリップ**、通勤中に聴ける**音声ブリ�
 > Grading falls back across three backends — local Gemma, Vertex, then Gemini —
 > and the screen always shows which one actually answered.
 > Not the one we hoped would.
+> And every paid call reserves budget before it runs — per user and overall.
+> A cost ledger, not an afterthought.
 
 **JA（内容解説）**
 基盤は Cloud Run 上の **ADK**、ステートレス。
@@ -259,6 +261,8 @@ Veo による**概念解説クリップ**、通勤中に聴ける**音声ブリ�
 変異は**スキーマ検証済みのパッチ**で、書き込む前に閉路検査を通す。
 採点は**ローカル Gemma → Vertex → Gemini** の3段フォールバック。
 そして画面には、**実際に応答したバックエンド**が出る。期待した方ではなく。
+さらに、**課金の伴う処理はすべて、走る前に枠を確保する**。利用者ごとにも全体にも
+1日の上限があり、コストは後付けの対処ではなく台帳として持っている。
 
 **狙い（Architecture 30% ／ Best Architectural Design）**:
 「使った技術の列挙」にしない。**なぜそう選んだか**を各項目に1つずつ付ける。
@@ -292,7 +296,8 @@ URL をテロップで出し、READMEとリポジトリの共有先も併記す�
 
 # ナレーション全文（英語・読み上げ用）
 
-> 読み上げ速度 150 wpm 想定で約 3分40秒。間と効果音で 4分に収まる。
+> 読み上げ速度 150 wpm 想定で約 3分52秒。間と効果音を詰めれば 4分に収まる。
+> 余裕は8秒しかないので、間を長く取りたい場合は下の「削り順」に従って場面7を詰める。
 > **太字は強く読む箇所**。カッコ内は読まない。
 
 **(1 / 0:00)**
@@ -354,8 +359,10 @@ using its native nearest-neighbour search, so there is **no idle cluster to pay 
 Every mutation is a **schema-validated patch**, checked for cycles before it is written.
 Grading falls back across three backends — local Gemma, Vertex, then Gemini —
 and the screen always shows **which one actually answered**. Not the one we hoped would.
+And **every paid call reserves budget before it runs** — per user and overall.
+A cost ledger, **not an afterthought**.
 
-**(9 / 3:45)**
+**(9 / 3:52)**
 **It's live.** Not a prototype behind a login.
 Other tools test you and report a score.
 **Wayfinder rebuilds the plan from what your answers reveal — before you can put it into words.**
@@ -416,6 +423,8 @@ Veo による概念解説クリップ。通勤中に聴ける音声ブリーフ�
 変異は**スキーマ検証済みのパッチ**で、書き込む前に閉路検査を通します。
 採点は**ローカル Gemma → Vertex → Gemini** の3段フォールバック。
 画面には、**実際に応答したバックエンド**が表示されます。期待した方ではなく。
+そして、**課金の伴う処理はすべて、走る前に枠を確保します。**
+利用者ごとにも全体にも1日の上限があり、コストは後付けではなく台帳として持っています。
 
 **(9)** **すでに公開されています。**ログインの向こうの試作品ではありません。
 他のツールはあなたを試して、点数を返します。
@@ -445,3 +454,43 @@ Veo による概念解説クリップ。通勤中に聴ける音声ブリーフ�
 - **Ollama のコールドスタート** — 135秒。準備手順を必ず実行する
 - **日本語が混じった英語画面** — EN に切り替えてから、既存カリキュラムは英語で作り直す
 - **前のテイクの残骸** — テイクごとに `demo_reset.py --seed`
+
+---
+
+# 英語版の資料（収録で使うもの）
+
+`samples/en/` に生成済み。日本語版は `samples/` にそのまま残してある。
+
+| ファイル | 種別 | 中身 |
+|---|---|---|
+| `notes/note_01_stirfry.png` | 手書きノートの写真 | 「音が変わったら火を止める（sizzling → crackling）」 |
+| `notes/note_02_mayo.png` | 同上 | 「分離したら卵黄を足す。なぜ戻るのか分からない」 |
+| `notes/note_03_steak.png` | 同上 | 「押し返す強さで焼き加減を見る。温度計は使わない」 |
+| `books/cooking_science_toc.pdf` | 書籍の目次 | 「タンパク質の変性温度」「ミオシンとアクチンの収縮域」 |
+| `articles/low_temp_cooking.md` | 未読の記事 | 低温調理がなぜ失敗しにくいか |
+| `notes/failure_memo.txt` | 失敗メモ | 日付つきの失敗の記録 |
+| `audio/memo_01_chicken.wav` | 音声メモ 21.0秒 | 調理中の独り言。言い直しを含む |
+| `audio/memo_02_teaching.wav` | 音声メモ 19.2秒 | 教室で答えられなかった質問 |
+
+**翻訳ではなく作り直してある。** このデモの肝は「学習者自身の言葉」と
+「教科書の言葉」が同じ現象を別語彙で指していることをエージェントが見つける点にあり、
+日本語をそのまま訳すと語彙のずれが薄れてしまう。
+
+英語でも意図的にずらしてある。
+
+| ノート側（学習者の言葉） | 目次側（教科書の言葉） |
+|---|---|
+| when the sizzle turns to crackling | Water evaporation and the temperature plateau |
+| judge doneness by how it pushes back | Contraction ranges of myosin and actin |
+| if it splits, add another yolk | Mechanisms of emulsion breakdown and recovery |
+
+語としては1つも重ならない。キーワード検索では結びつかず、意味で読まないと
+対応が取れない。**ここが取り込みの見せ場**なので、逆質問が返ってきたときに
+「自分の言葉と教科書の言葉が結びついた」箇所を画面で指せるようにしておく。
+
+作り直す場合:
+
+```
+.\.venv\Scripts\python.exe scripts\make_fixtures_en.py      # ノート・PDF・記事
+.\.venv\Scripts\python.exe scripts\make_audio_memo_en.py    # 音声メモ（TTS）
+```

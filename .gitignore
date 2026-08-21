@@ -23,6 +23,7 @@ samples/private/
 *.wav
 *.mp3
 !samples/audio/*.wav
+!samples/en/audio/*.wav
 *.mp4
 # Veo が生成した概念解説動画は例外として同梱する（下のコメント参照）
 !media/concept_videos/*.mp4

@@ -25,7 +25,7 @@ from pathlib import Path
 from google import genai
 from google.genai import types
 
-from app import i18n, retry
+from app import i18n, media_store, retry
 from app.config import settings
 from app.schemas import CurriculumNode
 
@@ -85,6 +85,18 @@ def cached_path(nodes: list[CurriculumNode], lang: str) -> Path:
     return CACHE_DIR / f"{_fingerprint(nodes, lang)}.wav"
 
 
+def _audio_key(nodes: list[CurriculumNode], lang: str) -> str:
+    return f"briefing/{_fingerprint(nodes, lang)}.wav"
+
+
+def have_briefing(nodes: list[CurriculumNode], lang: str) -> bool:
+    """音声が使えるか。手元に無ければ保管庫から引く。
+
+    合成には数分かかる。作り直させるのは待たせるだけで意味がない。
+    """
+    return media_store.ensure_local(_audio_key(nodes, lang), cached_path(nodes, lang))
+
+
 def _save_wav(path: Path, pcm: bytes) -> None:
     with wave.open(str(path), "wb") as f:
         f.setnchannels(1)
@@ -136,8 +148,11 @@ def build_briefing(
     out = cached_path(target, lang)
     script_file = out.with_suffix(".txt")
 
-    if out.exists() and script_file.exists() and not force:
-        return out, script_file.read_text(encoding="utf-8"), True
+    # 原稿も一緒に預ける。音声だけ戻っても、読み上げた内容が出せない。
+    if not force and have_briefing(target, lang):
+        media_store.ensure_local(_audio_key(target, lang) + ".txt", script_file)
+        if script_file.exists():
+            return out, script_file.read_text(encoding="utf-8"), True
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     script = write_script(target, lang)
@@ -158,6 +173,8 @@ def build_briefing(
     pcm = response.candidates[0].content.parts[0].inline_data.data
     _save_wav(out, pcm)
     script_file.write_text(script, encoding="utf-8")
+    media_store.keep(_audio_key(target, lang), out, "audio/wav")
+    media_store.keep(_audio_key(target, lang) + ".txt", script_file, "text/plain")
 
     seconds = len(pcm) / 2 / SAMPLE_RATE
     logger.info("音声ブリーフィングを生成: %s（%.1f秒）", out.name, seconds)

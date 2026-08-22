@@ -888,15 +888,17 @@ def list_visuals(curriculum_id: str) -> dict:
 
     画面はこれを見て「生成する」ボタンを出すか「表示する」を出すかを決める。
     """
-    from app.tools.illustrate import cached_path as video_path
-    from app.tools.visual import diagram_path, image_path
+    from app.tools.illustrate import have_video
+    from app.tools.visual import have_diagram, have_image
 
     out = {}
     for node in list_nodes(curriculum_id):
         out[node.node_id] = {
-            "diagram": diagram_path(node.node_id).exists(),
-            "illustration": image_path(node.node_id).exists(),
-            "video": video_path(node.node_id).exists(),
+            # .exists() で判定していたため、インスタンスが入れ替わると
+            # 「作ってあるのに無い」ことになっていた。保管庫まで見る。
+            "diagram": have_diagram(node.node_id),
+            "illustration": have_image(node.node_id),
+            "video": have_video(node.node_id),
         }
     return out
 
@@ -907,9 +909,10 @@ def get_diagram(
     generate: bool = False, lang: str = i18n.DEFAULT,
 ):
     """ステップの図解（SVG）。既定では生成しない。"""
-    from app.tools.visual import diagram_path, generate_diagram
+    from app.tools.visual import diagram_path, generate_diagram, have_diagram
 
     path = diagram_path(node_id)
+    have_diagram(node_id)          # 手元に無ければ保管庫から引いてくる
     if path.exists():
         return FileResponse(str(path), media_type="image/svg+xml")
     if not generate:
@@ -924,9 +927,10 @@ def get_diagram(
 @app.get("/api/curricula/{curriculum_id}/nodes/{node_id}/illustration")
 def get_illustration(request: Request, curriculum_id: str, node_id: str, generate: bool = False):
     """ステップの挿絵（画像）。既定では生成しない。"""
-    from app.tools.visual import generate_illustration, image_path
+    from app.tools.visual import generate_illustration, have_image, image_path
 
     path = image_path(node_id)
+    have_image(node_id)
     if path.exists():
         return FileResponse(str(path), media_type="image/jpeg")
     if not generate:
@@ -953,9 +957,15 @@ def get_concept_video(request: Request, curriculum_id: str, node_id: str, genera
 
     UI 側のボタンを押した瞬間に課金が走る作りにしないための分離。
     """
-    from app.tools.illustrate import cached_path, generate_concept_video, is_illustratable
+    from app.tools.illustrate import (
+        cached_path,
+        generate_concept_video,
+        have_video,
+        is_illustratable,
+    )
 
     path = cached_path(node_id)
+    have_video(node_id)
     if path.exists():
         return FileResponse(str(path), media_type="video/mp4")
 
@@ -994,12 +1004,12 @@ def list_concept_videos(curriculum_id: str) -> dict:
 
     UI はこれを見て、再生ボタンを出すか生成ボタンを出すかを決める。
     """
-    from app.tools.illustrate import cached_path, is_illustratable
+    from app.tools.illustrate import have_video, is_illustratable
 
     out = {}
     for node in list_nodes(curriculum_id):
         out[node.node_id] = {
-            "available": cached_path(node.node_id).exists(),
+            "available": have_video(node.node_id),
             "illustratable": is_illustratable(node),
         }
     return out
@@ -1017,7 +1027,7 @@ def get_briefing(curriculum_id: str, lang: str = i18n.DEFAULT, generate: bool = 
     動画と同じく、既定では生成しない。キャッシュがあれば返し、
     無ければ 404。生成は generate=true を明示したときだけ。
     """
-    from app.tools.audio import build_briefing, cached_path
+    from app.tools.audio import build_briefing, cached_path, have_briefing
 
     nodes = list_nodes(curriculum_id)
     if not nodes:
@@ -1032,7 +1042,7 @@ def get_briefing(curriculum_id: str, lang: str = i18n.DEFAULT, generate: bool = 
 
     lang = i18n.normalize(lang)
     path = cached_path(target, lang)
-    if path.exists():
+    if have_briefing(target, lang):
         return FileResponse(str(path), media_type="audio/wav")
     if not generate:
         raise HTTPException(status_code=404, detail="音声はまだ生成されていません")
@@ -1044,7 +1054,7 @@ def get_briefing(curriculum_id: str, lang: str = i18n.DEFAULT, generate: bool = 
 @app.get("/api/curricula/{curriculum_id}/briefing/status")
 def get_briefing_status(curriculum_id: str, lang: str = i18n.DEFAULT) -> dict:
     """音声が生成済みかどうかと、あれば原稿を返す。"""
-    from app.tools.audio import cached_path
+    from app.tools.audio import cached_path, have_briefing
 
     nodes = list_nodes(curriculum_id)
     target = sorted(
@@ -1054,10 +1064,12 @@ def get_briefing_status(curriculum_id: str, lang: str = i18n.DEFAULT) -> dict:
     if not target:
         return {"available": False, "script": None}
 
-    path = cached_path(target, i18n.normalize(lang))
+    lang = i18n.normalize(lang)
+    available = have_briefing(target, lang)     # 保管庫まで見る
+    path = cached_path(target, lang)
     script_file = path.with_suffix(".txt")
     return {
-        "available": path.exists(),
+        "available": available,
         "script": script_file.read_text(encoding="utf-8") if script_file.exists() else None,
     }
 

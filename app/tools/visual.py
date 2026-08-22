@@ -36,7 +36,7 @@ from pathlib import Path
 from google import genai
 from google.genai import types
 
-from app import i18n, retry
+from app import i18n, media_store, retry
 from app.config import settings
 from app.schemas import CurriculumNode
 
@@ -114,6 +114,28 @@ def image_path(node_id: str) -> Path:
     return CACHE_DIR / f"{_safe(node_id)}.jpg"
 
 
+# 保管庫での置き場所。ローカルの都合とは分けておく。
+def _diagram_key(node_id: str) -> str:
+    return f"diagram/{_safe(node_id)}.svg"
+
+
+def _image_key(node_id: str) -> str:
+    return f"illustration/{_safe(node_id)}.jpg"
+
+
+def have_diagram(node_id: str) -> bool:
+    """図解が使えるか。**手元に無ければ保管庫から引く。**
+
+    ここを単なる .exists() にしていたため、インスタンスが入れ替わると
+    「作ってあるのに無い」と判定され、作り直し（＝再課金）になっていた。
+    """
+    return media_store.ensure_local(_diagram_key(node_id), diagram_path(node_id))
+
+
+def have_image(node_id: str) -> bool:
+    return media_store.ensure_local(_image_key(node_id), image_path(node_id))
+
+
 # SVG に混ぜてはいけない要素。生成物をそのまま画面へ挿すので、
 # 実行される可能性のあるものと外部参照は落とす。
 _FORBIDDEN = re.compile(
@@ -156,7 +178,8 @@ def generate_diagram(node: CurriculumNode, lang: str = i18n.DEFAULT, *, force: b
         (SVGファイルのパス, キャッシュ命中か)
     """
     out = diagram_path(node.node_id)
-    if out.exists() and not force:
+    # 手元に無くても、他のインスタンスが作ったものが保管庫にあるかもしれない。
+    if not force and have_diagram(node.node_id):
         return out, True
 
     prompt = DIAGRAM_PROMPT % {
@@ -174,6 +197,7 @@ def generate_diagram(node: CurriculumNode, lang: str = i18n.DEFAULT, *, force: b
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     out.write_text(svg, encoding="utf-8")
+    media_store.keep(_diagram_key(node.node_id), out, "image/svg+xml")
     return out, False
 
 
@@ -236,7 +260,7 @@ def generate_illustration(node: CurriculumNode, *, force: bool = False) -> tuple
     import time
 
     out = image_path(node.node_id)
-    if out.exists() and not force:
+    if not force and have_image(node.node_id):
         return out, True
 
     started = time.time()
@@ -267,6 +291,7 @@ def generate_illustration(node: CurriculumNode, *, force: bool = False) -> tuple
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     out.write_bytes(part.inline_data.data)
+    media_store.keep(_image_key(node.node_id), out, "image/jpeg")
     _log_cost(node.node_id, "illustration", IMAGE_USD_EACH, time.time() - started)
     return out, False
 
@@ -277,6 +302,8 @@ __all__ = [
     "IMAGE_USD_EACH",
     "diagram_path",
     "image_path",
+    "have_diagram",
+    "have_image",
     "sanitize_svg",
     "generate_diagram",
     "generate_illustration",

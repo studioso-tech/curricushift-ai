@@ -31,6 +31,7 @@ from pathlib import Path
 from google import genai
 from google.genai import types
 
+from app import media_store
 from app.config import settings
 from app.schemas import CurriculumNode, NodeType
 
@@ -87,6 +88,19 @@ def _safe(node_id: str) -> str:
 
 def cached_path(node_id: str) -> Path:
     return CACHE_DIR / f"{_safe(node_id)}.mp4"
+
+
+def _video_key(node_id: str) -> str:
+    return f"video/{_safe(node_id)}.mp4"
+
+
+def have_video(node_id: str) -> bool:
+    """動画が使えるか。**手元に無ければ保管庫から引く。**
+
+    1本 $0.90 かかる。インスタンスが入れ替わるたびに作り直していては、
+    上限にも当たるし、払った人が損をする。
+    """
+    return media_store.ensure_local(_video_key(node_id), cached_path(node_id))
 
 
 def is_illustratable(node: CurriculumNode) -> bool:
@@ -189,7 +203,7 @@ def generate_concept_video(
     seconds = max(1, min(duration_seconds, MAX_DURATION_SECONDS))
     out = cached_path(node.node_id)
 
-    if out.exists() and not force:
+    if not force and have_video(node.node_id):
         return ConceptVideo(node.node_id, out, seconds, cached=True, estimated_usd=0.0)
 
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -222,6 +236,7 @@ def generate_concept_video(
 
     uri = videos[0].video.uri
     _download_gcs(uri, out)
+    media_store.keep(_video_key(node.node_id), out, "video/mp4")
 
     elapsed = time.time() - started
     usd = seconds * VEO_USD_PER_SECOND.get(model, 0.40)
@@ -245,6 +260,7 @@ __all__ = [
     "ConceptVideo",
     "generate_concept_video",
     "is_illustratable",
+    "have_video",
     "cached_path",
     "build_prompt",
     "VEO_MODEL",

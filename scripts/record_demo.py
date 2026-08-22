@@ -545,6 +545,14 @@ def cut_07(page: Page) -> None:
     未生成のステップへ行き着く。実際にそうなり、図解の代わりに
     「Create the diagram」ボタンが映った。
     どのステップに何があるかはサーバーが持っているので、それを見て選ぶ。
+
+    以前は「図解と挿絵の両方が揃ったステップ」だけを対象にしていた。
+    しかし**それはエージェントの判断と食い違う。**判断層は多くのステップに
+    「図解だけでよい」と決める。両方揃うのは、実物のイメージが無いと
+    話が入らないステップに限られる。
+
+    揃っているものを探すのではなく、**持っているものが多い順**に見せる。
+    ステップごとに形が違うこと自体が、この場面で見せたいことでもある。
     """
     close_overlay(page)
 
@@ -552,11 +560,14 @@ def cut_07(page: Page) -> None:
         const r = await fetch(`/api/curricula/${CID}/visuals`);
         const v = await r.json();
         return Object.entries(v)
-          .filter(([, a]) => a.diagram && a.illustration)
+          .map(([id, a]) => [id, (a.diagram?1:0) + (a.illustration?1:0) + (a.video?1:0)])
+          .filter(([, n]) => n > 0)
+          .sort((x, y) => y[1] - x[1])
           .map(([id]) => id);
     }""")
     if not ready:
-        fail("カット7: 図解と挿絵が揃ったステップが無い。段階Aの事前生成をやり直すこと")
+        fail("カット7: 資料が1つも生成されていない。段階Aの事前生成をやり直すこと")
+    print(f"    見せるステップ {len(ready)} 件（持っている資料が多い順）")
 
     page.click('#stage-mode button[data-mode="slide"]')
     page.wait_for_timeout(1200)

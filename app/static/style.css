@@ -556,6 +556,9 @@ body {
 }
 
 .diff {
+  /* #canvas は z-index:1 を持つ。指定しないと地図がパネルの**上**に描かれ、
+     沈めたはずのノードがパネルを透かして見える（実測で6個重なっていた）。 */
+  z-index: 6;
   position: absolute; top: 18px; right: 20px; width: 320px;
   background: rgba(26, 30, 34, .97);
   border: 1px solid var(--accent-dim); border-radius: 14px;
@@ -929,3 +932,22 @@ body {
 /* 見せ場の間、先生役は引っ込む。
    変わったノードへ視線を集める場面で、右下に大きな絵が居ると競合する。 */
 .tutor.is-muted { opacity: 0; pointer-events: none; }
+
+/* 見せ場の間、地図の収まる幅を狭めて差分パネルの場所を空ける。
+   preserveAspectRatio="meet" なので、枠が狭まれば中身は自動で
+   縮んで左へ寄る。パネルの裏にノードが入ることが**構造的に**起きない。 */
+.canvas-wrap #canvas { transition: width .4s cubic-bezier(.22,.68,.32,1); }
+/* 見せ場の間は、地図が大きくても**必ず全体を収める**。
+ *
+ * 収まる場合と横スクロールする場合で処理を分けていたが、スクロール側では
+ * 枠ごと横に流れるため、right 指定の差分パネルまで一緒に動いてしまった。
+ * 経路が2つあることが原因なので、1つにする。
+ * 縮んで小さくなっても、変わったノードは光っているので追える。 */
+.canvas-wrap.diff-open { overflow: hidden !important; }
+.canvas-wrap.diff-open #canvas {
+  width: calc(100% - 356px) !important;
+  height: 100% !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-wrap #canvas { transition: none; }
+}

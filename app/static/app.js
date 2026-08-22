@@ -755,6 +755,7 @@ function startSpotlight(data) {
   };
   // 見せ場の間だけ先生役を引っ込める。視線を1点に集めるため。
   tutor.classList.add('is-muted');
+  makeRoomForDiff(true);
   applySpotlight();
   clearTimeout(spotlightTimer);
 
@@ -765,19 +766,30 @@ function startSpotlight(data) {
   spotlightTimer = setTimeout(endSpotlight, surprising ? 11000 : 7000);
 }
 
-/** 変わったノードを画面内へ寄せる。地図の外で光っていても気づけない。 */
-function scrollToChange() {
-  const first = svg.querySelector('.node.spot');
-  if (!first || !first.scrollIntoView) return;
-  try {
-    first.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
-  } catch (_) { /* 対応していない環境では何もしない */ }
+/** 差分パネルの下にノードが隠れないよう、地図の収まる幅を狭める。
+ *
+ * 地図は preserveAspectRatio="meet" で枠に収まっている。枠を狭めれば
+ * 中身は自動で縮んで左へ寄る。パネルを避けて動かすより確実で、
+ * **どのノードが光っても必ず見える**。
+ *
+ * 収録で、変わったノード3つがそっくりパネルの裏に入った。
+ * 「重ならない位置を探す」ではなく「重なる場所を作らない」で直す。
+ */
+function makeRoomForDiff(on) {
+  const wrapEl = document.querySelector('.canvas-wrap');
+  if (!wrapEl) return;
+
+  // 見せ場の間だけ、地図の描画域を左へ寄せてパネルの場所を空ける。
+  // 横スクロール中だと枠ごと流れてパネルまで動くので、位置も戻す。
+  if (on) { wrapEl.scrollLeft = 0; wrapEl.scrollTop = 0; }
+  wrapEl.classList.toggle('diff-open', on);
 }
 
 function endSpotlight() {
   spotlight = null;
   clearTimeout(spotlightTimer);
   tutor.classList.remove('is-muted');
+  makeRoomForDiff(false);
   diffBox.classList.add('hidden');
   diffBox.innerHTML = '';
   svg.querySelectorAll('.node').forEach(g => g.classList.remove('dim', 'spot'));
@@ -859,7 +871,7 @@ function applySpotlight() {
   diffBox.appendChild(close);
 
   diffBox.classList.remove('hidden');
-  scrollToChange();
+  // 見せ場の間は地図全体が収まっているので、寄せる必要はない。
 }
 
 /** 変異の根拠を、学習者の言葉で言い直す。 */
@@ -1392,12 +1404,26 @@ window.addEventListener('resize', () => {
    =================================================================== */
 
 function closeOverlays() {
-  const had = document.querySelectorAll('.overlay').length > 0;
-  document.querySelectorAll('.overlay').forEach(o => o.remove());
+  document.querySelectorAll('.overlay').forEach(dismissOverlay);
+}
+
+/** 覆いの裏で起きた変異。取れた瞬間に見せる。 */
+let pendingSpotlight = null;
+
+/** 覆いを閉じる**唯一の**出口。
+ *
+ * 以前は閉じ方が3通り（ボタン・背景クリック・Escape）あって、
+ * どれも back.remove() を直に呼んでいた。そこへ後から処理を足すと、
+ * 3箇所のうち1箇所にしか効かない。実際そうなって、採点の裏で起きた
+ * 変異の見せ場が出なかった（収録で発覚）。閉じる道は1本にまとめる。
+ */
+function dismissOverlay(back) {
+  if (!back || !back.isConnected) return;
+  back.remove();
+
   // 採点の裏で構造が変わっていた場合、その見せ場は地図の上で起きる。
-  // 覆いが載っている間に流すと、誰も見ないまま消える（収録で発覚）。
-  // 覆いが取れてから出す。
-  if (had && pendingSpotlight) {
+  // 覆いが載っている間に流すと、誰も見ないまま消える。
+  if (pendingSpotlight) {
     const data = pendingSpotlight;
     pendingSpotlight = null;
     // 覆いが消えるのを1フレーム待ってから。同フレームだと地図が測れない。
@@ -1405,20 +1431,17 @@ function closeOverlays() {
   }
 }
 
-/** 覆いの裏で起きた変異。取れた瞬間に見せる。 */
-let pendingSpotlight = null;
-
 function overlay(build) {
   closeOverlays();
   const back = document.createElement('div');
   back.className = 'overlay';
   const box = document.createElement('div');
   box.className = 'overlay-box';
-  build(box, () => back.remove());
+  build(box, () => dismissOverlay(back));
   back.appendChild(box);
-  back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
+  back.addEventListener('click', (e) => { if (e.target === back) dismissOverlay(back); });
   document.addEventListener('keydown', function onKey(e) {
-    if (e.key === 'Escape') { back.remove(); document.removeEventListener('keydown', onKey); }
+    if (e.key === 'Escape') { dismissOverlay(back); document.removeEventListener('keydown', onKey); }
   });
   document.body.appendChild(back);
   return back;

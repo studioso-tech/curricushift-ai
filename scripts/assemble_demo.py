@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import shutil
 import subprocess
+import sys
 import wave
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,12 +51,11 @@ OUT = ROOT / "media/demo_takes/wayfinder_demo_en.mp4"
 OUT_169 = ROOT / "media/demo_takes/wayfinder_demo_en_1080p.mp4"
 PAD_COLOR = "0x14171a"      # app/static/style.css の --bg と同じ
 
-# ナレーションの再生速度。
-#
-# 合成音は約 107 wpm で、そのままだと 4分54秒になる。1.25 倍で 134 wpm。
-# 通常の会話が 150 wpm 程度なので、**速めても普通よりまだ遅い**。
-# 急いだ印象にはならず、尺は4分に収まる。
-NARRATION_TEMPO = 1.25
+# ナレーションの再生速度。決めているのは scripts/make_narration.py 側。
+# 話速は音声の話なので、そちらに持たせて、ここは合わせるだけにする。
+# 二箇所に数字を置くと、片方だけ直して食い違う。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_narration import PLAYBACK_TEMPO as NARRATION_TEMPO  # noqa: E402
 
 # 冒頭の無音部分（場面0）。結論の断片を先に見せるところ。
 COLD_OPEN_SECONDS = 3.0
@@ -173,6 +173,63 @@ def narration_seconds(nums) -> float:
     return total
 
 
+# 収録の頭に入る「まだ描かれていない」区間を切るための判定。
+#
+# 実測（cut_02）: ブラウザの空白ページ 235 → 暗いが中身なし 38.5 → 描画後 48.0。
+# 中身が無い区間も**明るさは安定している**ので、安定しただけでは判定できない。
+# 中身が描かれると明るくなるので、**最終的な明るさに達した時刻**を使う。
+BLANK_PAGE_Y = 150.0        # これより明るければ、まだ空白ページ
+READY_TOLERANCE = 1.5       # 最終的な明るさとの許容差
+READY_SEARCH_SECONDS = 6.0  # この間に描き終わらない収録は想定しない
+
+
+def _brightness_series(src: Path, seconds: float):
+    """先頭 seconds 秒の明るさを [(時刻, 明るさ), …] で返す。"""
+    out = subprocess.run(
+        ["ffmpeg", "-v", "info", "-i", str(src), "-t", str(seconds),
+         "-vf", "fps=5,signalstats,metadata=print:key=lavfi.signalstats.YAVG",
+         "-f", "null", "-"],
+        capture_output=True, text=True)
+    series, t = [], 0.0
+    for line in (out.stderr or "").splitlines():
+        if "pts_time:" in line:
+            try:
+                t = float(line.split("pts_time:")[1].split()[0])
+            except (IndexError, ValueError):
+                pass
+        elif "YAVG=" in line:
+            try:
+                series.append((t, float(line.split("YAVG=")[1].strip())))
+            except (IndexError, ValueError):
+                pass
+    return series
+
+
+def first_ready(src: Path) -> float:
+    """画面が描き終わった最初の時刻を探す。
+
+    収録は**ページを開いた瞬間から**始まるので、頭に空白ページが入る。
+    そこにナレーションが乗ると、語り出しが空白の上で始まる（実際にそうなった）。
+
+    秒数を手で書くと撮り直すたびにずれるので、明るさから当てる。
+    **空白ページで始まっていない収録には触らない。**判定を外して切りすぎるより、
+    切らないほうが安全。
+    """
+    series = _brightness_series(src, READY_SEARCH_SECONDS)
+    if not series or series[0][1] <= BLANK_PAGE_Y:
+        return 0.0                      # 最初から描かれている
+
+    settled = series[-1][1]             # 描き終わったあとの明るさ
+
+    # **空白ページを先に抜ける。**白い空白は最終値より明るいので、
+    # 素朴に「最終値に達した最初の時刻」を探すと 0 秒目で当たってしまう。
+    for t, y in series:
+        if y > BLANK_PAGE_Y:
+            continue
+        if y >= settled - READY_TOLERANCE:
+            return round(t, 2)
+    return 0.0
+
 def resolve(t: float | None, total: float) -> float:
     if t is None:
         return total
@@ -185,7 +242,17 @@ def target_of(piece: Piece) -> float:
     return narration_seconds(piece.narration)
 
 
-def flex_speed(piece: Piece, raw: float):
+def head_offset(src: Path) -> float:
+    """この素材で捨てるべき先頭。一度測ったら覚えておく。"""
+    if src not in _HEAD_CACHE:
+        _HEAD_CACHE[src] = first_ready(src)
+    return _HEAD_CACHE[src]
+
+
+_HEAD_CACHE: dict[Path, float] = {}
+
+
+def flex_speed(piece: Piece, raw: float, head: float = 0.0):
     """伸縮区間の速さを、音声の長さから逆算する。
 
     Returns:
@@ -196,6 +263,12 @@ def flex_speed(piece: Piece, raw: float):
     flex_raw = 0.0
     for seg in piece.segments:
         a, b = resolve(seg.start, raw), resolve(seg.end, raw)
+        # 先頭からの指定は、描き終わった時点を 0 とみなす。
+        # 末尾からの指定（負の数）は動かさない。中身に紐づいているため。
+        if seg.start is not None and seg.start >= 0:
+            a += head
+        if seg.end is not None and seg.end >= 0:
+            b += head
         if b - a <= 0.05:
             continue
         spans.append((seg, a, b))
@@ -237,7 +310,8 @@ def build_piece(piece: Piece):
         return dest, secs
 
     raw = duration(src)
-    speed, spans = flex_speed(piece, raw)
+    head = head_offset(src)
+    speed, spans = flex_speed(piece, raw, head)
 
     parts = []
     for i, (seg, a, b) in enumerate(spans):
@@ -346,7 +420,7 @@ def main() -> int:
             raw, est, sp = 0.0, max(2.0, target), 1.0
         else:
             raw = duration(src)
-            sp, spans = flex_speed(piece, raw)
+            sp, spans = flex_speed(piece, raw, head_offset(src))
             est = sum((b - a) / (sp if s.speed is None else s.speed) for s, a, b in spans)
         rate = "-" if abs(sp - 1.0) < 0.01 else f"{sp:.2f} 倍"
         print(f"{piece.name:<20}{raw:7.1f}s{target:7.1f}s{est:7.1f}s   {rate}")

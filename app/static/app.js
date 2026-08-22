@@ -356,6 +356,14 @@ function setBusy(busy) {
   sendBtn.disabled = busy;
   input.disabled = busy;
   attachBtn.disabled = busy;
+
+  // 待ち時間は長い。取り込みは実測50〜90秒、採点も数秒〜十数秒かかる。
+  // その間ずっと平常の姿だと、動いているのか止まっているのか分からない。
+  // 考えている姿勢にしておけば、待たされていることの説明になる。
+  //
+  // hold: 0 で自動では戻さない。待ちが終わったときに戻す。
+  if (busy) setMood('think', { hold: 0 });
+  else if (tutor && tutor.src.includes('/mascot/think.png')) restMood();
 }
 
 /* 会話の入口は「何を学びたいか」から。
@@ -415,6 +423,9 @@ function recap(view) {
     key: 'chat.recap', vars: { title: view.title },
   });
   addQuickChoices(col);
+  // 戻ってきた人を出迎える。開いた瞬間だけで、すぐ平常へ戻る。
+  // 学習の邪魔にならない長さにとどめる。
+  setMood('welcome', { hold: 3200 });
 }
 
 async function uploadFiles(files, note = '') {

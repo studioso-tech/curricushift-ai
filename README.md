@@ -1,315 +1,305 @@
-# CurricuShift AI
+# Wayfinder
 
-> Transforming messy knowledge streams into a living, self-mutating curriculum.
+> **Read the signals. Change the course.**
+> A curriculum that rewrites itself from evidence the learner has not yet put into words.
 
-散らかった知識ストリーム（講義PDF・手書きノートの写真・音声メモ）を取り込み、ソクラテス式の
-問いかけで学習者の前提知識を引き出しながら、カリキュラムを **DAG（有向非巡回グラフ）** として
-構築し、対話のたびにその構造自体を組み替え続ける協調エージェント。
+**[▶ Watch the 4-minute demo](https://www.youtube.com/watch?v=69tnYPXPT0s)** ·
+**[Try it live](https://curricushift-ey72bv777a-uc.a.run.app)** ·
+[Architecture diagram](docs/architecture.svg)
 
-**Google All Things Agentic Hackathon** — The Collaborative Partner トラック応募作品。
+Built for the **Google All Things Agentic Hackathon** — *The Collaborative Partner* track.
+
+> The repository, the Cloud Run service and the GCP project are still named
+> `curricushift` — the product was renamed to Wayfinder late, and renaming live
+> infrastructure days before a deadline buys nothing a judge can see.
 
 ---
 
-## Status
+## The problem
 
-Phase 9（最終提出）進行中。詳細は「開発マスタスケジュール」を参照。
+Every learning tool gives you a plan. A course outline. A study roadmap. A
+curriculum. And then **it never changes again** — no matter what happens to you
+while you follow it. You get lost, and the map stays the same.
 
-| Phase | 内容 | 状態 |
+Tools that *do* test you report a score and stop there. The quiz measures. The
+plan does not move.
+
+## What makes this different
+
+Wayfinder rewrites the plan from **three** signals, and only one of them is
+something the learner says out loud.
+
+| Signal | What it reads | Trigger |
 |---|---|---|
-| 1 | 基盤構築（GCP設定・スキーマ・エージェント雛形） | 完了 |
-| 2 | マルチモーダル取り込み・検索層 | 完了 |
-| 3 | Socratic対話・初期DAG生成 | 完了 |
-| 4 | DAGミューテーションエンジン（核心機能） | 完了 |
-| 5 | UI実装（DAG可視化・チャット・リアルタイム同期） | 完了 |
-| 6 | マルチモーダル拡張（Veo） | 完了 |
-| 7 | 統合テスト・本番検証 | 完了 |
-| 8 | 提出物作成（アーキテクチャ図・収録手順・README） | 完了 |
-| 9 | 最終提出（デモ動画撮影・Devpost提出） | 進行中 |
+| What they say | "too hard", "already know this", a deadline | `user_frustration_signal` |
+| **What they reveal** | **points missed in a quiz, cards forgotten** | **`quiz_failure_signal`, `retention_decay_signal`** |
+| Where they head | pace vs deadline, mastery across the whole path | `direction_review` |
+
+The second row is the point. Grading runs on **Gemma 4** and does not return a
+score — it returns *which ideas were missed*. That alone splits a step into an
+easier entry point and the harder part behind it.
+
+Because saying "this is too hard" requires knowing that it is.
+**Most people don't know yet. Their answers know first.**
+
+The screen names the evidence when it changes:
+
+```
+STRUCTURE CHANGED
+from your answers — before you said a word
+Split into smaller steps
+9 steps → 10 steps
+```
 
 ---
 
 ## Architecture
 
-図版: [`docs/architecture.svg`](docs/architecture.svg)
+![Architecture](docs/architecture.svg)
 
-```
-[Messy Input] PDF / 手書きノートの写真 / 音声メモ / 記事
-         │
-         ▼
-[1] ingest_multimodal()        資料「間」の対応関係を抽出（個々の要約は返さない）
-         │
-         ▼
-[2] socratic_probe()           資料上の根拠を必ず持つ逆質問を最大2件
-         │
-         ▼
-[3] build_initial_curriculum() 回答を構造に反映した初期DAGを生成
-         │
-         ▼
-[4] mutate_graph()             発話のシグナルでグラフ構造そのものを書き換える  ★核心
-         │
-         ▼  形式検査 → 参照検査 → 合成後の閉路・空グラフ検査
-[Firestore] curricula/{cid}/nodes  ──on_snapshot──▶ SSE ──▶ [Roadmap UI]
-```
+Four layers, one mutation engine.
 
-UI の再描画は **Firestore の書き込みイベントだけ**が駆動する。チャット応答では一切
-描画しない。したがって画面でノードが動いたこと自体が、状態が書き換わった証拠になる。
-
-### 技術スタック
-
-| レイヤー | 採用技術 | 役割 |
+| Layer | Module | Responsibility |
 |---|---|---|
-| Agent Core | Gemini 3.7 Flash | 資料の大規模コンテキスト処理、対話、グラフ構造のJSON出力 |
-| Agent Framework | Google ADK (Agent Development Kit) | 対話ループ制御、ツール呼び出し、状態管理 |
-| Backend | Cloud Run + FastAPI | ステートレスなエージェントAPI実行環境 |
-| State Store | Cloud Firestore | DAG構造・ノード完了状態・ユーザープロファイルのリアルタイム同期 |
-| Retrieval | Firestore ネイティブ・ベクトル検索 + gemini-embedding-2 | 資料チャンクからの補足資料ピンポイント抽出 |
-| Concept Video | Veo 3.1 Fast | 抽象概念ノードの解説アニメーション自動生成 |
-| 資料生成（開発用） | Gemini 2.5 Flash TTS | テスト用の音声メモ生成 |
+| **L1 Dialogue** | `app/tools/ingest.py`, `socratic.py`, `slots.py` | Reads every format at once; asks back only what the materials cannot answer |
+| **L2 Logic** | `app/tools/mutate.py`, `adapt.py`, `direction.py`, `app/graph.py` | `mutate_graph()` — the only thing that changes the curriculum |
+| **L3 Knowledge** | `app/knowledge.py`, `app/retrieval.py` | Learner vocabulary book + Firestore-native KNN |
+| **L4 Output** | `app/tools/media_plan.py`, `visual.py`, `illustrate.py`, `audio.py`, `quiz.py`, `cards.py` | The agent picks the medium per step |
 
-ハッカソン要件は「Gemini 3.5 以上」。`models.list()` で実機確認したところ
-`gemini-3.5-pro` は存在せず、3.5 以上は flash 系のみだったため、最新の
-`gemini-3.7-flash` を採用している。
+**Google ADK on Cloud Run, stateless.** All state lives in Firestore —
+including the 1536-dim vector index. We rejected Vertex AI Vector Search on
+cost: an idle endpoint bills whether or not anyone is learning.
 
-検索は当初 Vertex AI Vector Search を予定していたが、インデックス・エンドポイントの
-常時起動により待機中も課金が発生する。ハッカソン期間中ずっと立てておくとクレジットを
-圧迫し、デモ本番前に枯渇するリスクがあるため、待機コストがゼロの Firestore
-ネイティブ・ベクトル検索を採用した。`app/retrieval.py` の `search()` は
-バックエンドに依存しないため、必要なら差し替えられる。
+The browser subscribes to Firestore through SSE, so **the screen only redraws
+when Firestore actually changes.** The agent cannot claim a change it did not
+make.
 
-**設計上の中核**: カリキュラムを文字列やMarkdownではなく、状態を持つDAGとしてFirestoreに永続化し、
-対話ターンごとに**差分パッチ**として部分更新する。ミューテーションはJSON Schemaで構造化出力を
-強制するため、「エージェントが説明しただけで実際にはグラフが変わっていない」状態が起こらない。
+Grading falls back across three backends — local Gemma 4 → Vertex MaaS →
+Gemini — and the UI shows **which one actually answered**.
 
----
+Every paid call reserves budget **before** it runs, per learner and overall, in
+a Firestore transaction (`app/ledger.py`).
 
-## Data Model (Firestore)
+### Tech stack
 
-| コレクション | 内容 |
+| Area | Choice |
 |---|---|
-| `users/{uid}` | 学習persona、フラストレーション検知回数、希望ペース |
-| `curricula/{cid}` | カリキュラム本体（所有者・元資料・目的・状態） |
-| `curricula/{cid}/nodes/{nid}` | 学習ノード（タイトル・種別・状態・難易度・前提条件・想定時間・優先度） |
-| `curricula/{cid}/chunks/{id}` | 資料チャンクと埋め込みベクトル（1536次元） |
-| `curricula/{cid}/mutations/{mid}` | ミューテーション履歴（監査ログ・巻き戻し用） |
-| `curricula/{cid}/state/ingest` | 取り込み結果の一時保持（本体スキーマを汚さないため分離） |
-
-ノードをサブコレクションに分離しているのは、UI側がリアルタイムリスナーで**個々のノード変化だけ**を
-購読し、グラフ全体を再取得せずに再描画するため。
-
-スキーマ定義の実体は [`app/schemas.py`](app/schemas.py)。
+| Agent framework | Google Agent Development Kit (ADK), Google GenAI SDK |
+| Reasoning | Gemini 3.7 Flash (structured output via `response_schema`) |
+| Grading | Gemma 4 — local Ollama → Vertex MaaS → Gemini fallback |
+| Retrieval | Firestore native KNN, `gemini-embedding-2` (1536-dim) |
+| Media | Veo 3.1 Fast, `gemini-3.1-flash-lite-image`, `gemini-3.1-flash-tts-preview` |
+| Infrastructure | Cloud Run, Firestore, Cloud Storage, Cloud Build |
+| Application | FastAPI, Pydantic v2, server-sent events, vanilla JS |
 
 ---
 
-## Setup
+## Quickstart
 
-> Phase 1 時点で実機検証済み。Phase 8 でクリーンな環境から再検証して確定する。
+Verified on a clean environment. Takes about 10 minutes, most of it waiting for
+`gcloud`.
 
-### 1. 前提
+### 1. Prerequisites
 
 - Python 3.11+
-- `gcloud` CLI（認証済み）
-- Google Cloud プロジェクト（課金有効）
+- `gcloud` CLI, authenticated
+- A Google Cloud project with billing enabled
 
-### 2. GCP セットアップ
+### 2. Google Cloud setup
 
-```powershell
-# API 有効化（Cloud Run / Firestore / Vertex AI 他）と Firestore データベース作成
-.\scripts\setup_gcp.ps1 -ProjectId <YOUR_PROJECT_ID>
+```bash
+gcloud services enable \
+  run.googleapis.com firestore.googleapis.com aiplatform.googleapis.com \
+  cloudbuild.googleapis.com artifactregistry.googleapis.com \
+  storage.googleapis.com --project=YOUR_PROJECT_ID
+
+gcloud firestore databases create --location=nam5 --project=YOUR_PROJECT_ID
+
 gcloud auth application-default login
-gcloud auth application-default set-quota-project <YOUR_PROJECT_ID>
+gcloud auth application-default set-quota-project YOUR_PROJECT_ID
 ```
 
-### 3. ローカル実行
+Windows users can run `.\scripts\setup_gcp.ps1 -ProjectId YOUR_PROJECT_ID`
+instead, which does all of the above.
 
-```powershell
+### 3. Run locally
+
+```bash
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env    # GOOGLE_CLOUD_PROJECT を埋める
+.venv/bin/python -m pip install -r requirements.txt   # Windows: .venv\Scripts\python.exe
+cp .env.example .env                                   # fill in GOOGLE_CLOUD_PROJECT
 
-# TLS 傍受を行うアンチウイルスが入っている環境のみ（無ければ自動でスキップされる）
-.\scripts\make_ca_bundle.ps1
-
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
+.venv/bin/python -m uvicorn app.main:app --reload --timeout-graceful-shutdown 2
 ```
 
-`curl http://localhost:8000/api/healthz` で設定の読み込みを確認できる。
+Check it came up:
 
-### 4. Cloud Run デプロイ
-
-```powershell
-# 初回のみ: Artifact Registry のリポジトリを作る
-gcloud artifacts repositories create curricushift `
-  --repository-format=docker --location=us-central1 --project=<PROJECT_ID>
-
-# 初回のみ: 実行サービスアカウントに権限を付ける
-#   （既定の Compute Engine SA を使う場合）
-$sa = "<PROJECT_NUMBER>-compute@developer.gserviceaccount.com"
-foreach ($role in @("roles/datastore.user","roles/aiplatform.user","roles/storage.objectAdmin")) {
-  gcloud projects add-iam-policy-binding <PROJECT_ID> `
-    --member="serviceAccount:$sa" --role=$role --condition=None
-}
-
-# ビルドとデプロイ
-$img = "us-central1-docker.pkg.dev/<PROJECT_ID>/curricushift/app:v1"
-gcloud builds submit --tag $img --project=<PROJECT_ID>
-
-gcloud run deploy curricushift --image=$img `
-  --region=us-central1 --project=<PROJECT_ID> `
-  --no-allow-unauthenticated `
-  --timeout=3600 --min-instances=0 --max-instances=3 --memory=1Gi --cpu=1 `
-  --set-env-vars="GOOGLE_CLOUD_PROJECT=<PROJECT_ID>,GOOGLE_CLOUD_LOCATION=us-central1,GOOGLE_GENAI_LOCATION=global,GEMINI_MODEL=gemini-3.7-flash,EMBEDDING_MODEL=gemini-embedding-2,GOOGLE_GENAI_USE_VERTEXAI=TRUE,FIRESTORE_DATABASE=(default)"
+```bash
+curl http://localhost:8000/api/healthz
 ```
 
-`--timeout=3600` は SSE を長時間つないだままにするため。既定の 300 秒だと
-リアルタイム購読が5分ごとに切れる。
+Open <http://localhost:8000>, switch the language toggle to **EN**, and hand it
+the sample materials in [`samples/en/`](samples/en) — a PDF chapter, three
+photographed notes, two voice memos and an article. **Hand them over unsorted.
+That is the point.**
 
-`--no-allow-unauthenticated` で非公開にしている。認証なしで公開すると、
-`/api/.../chat` が誰でも叩ける状態になり Gemini の課金が無防備になるため。
-動作確認は認証付きのプロキシ経由で行う。
+> `--timeout-graceful-shutdown` is not optional. A long-lived SSE connection
+> stops uvicorn from shutting down at all without it.
 
-```powershell
-gcloud run services proxy curricushift --region=us-central1 --project=<PROJECT_ID> --port=8081
-# → http://127.0.0.1:8081 でアクセスできる
+### 4. Deploy to Cloud Run
+
+```bash
+gcloud artifacts repositories create curricushift \
+  --repository-format=docker --location=us-central1 --project=YOUR_PROJECT_ID
+
+SA="YOUR_PROJECT_NUMBER-compute@developer.gserviceaccount.com"
+for ROLE in roles/datastore.user roles/aiplatform.user roles/storage.objectAdmin; do
+  gcloud projects add-iam-policy-binding YOUR_PROJECT_ID \
+    --member="serviceAccount:$SA" --role="$ROLE" --condition=None
+done
+
+IMG="us-central1-docker.pkg.dev/YOUR_PROJECT_ID/curricushift/app:v1"
+gcloud builds submit --tag "$IMG" --project=YOUR_PROJECT_ID
+
+gcloud run deploy curricushift --image="$IMG" \
+  --region=us-central1 --project=YOUR_PROJECT_ID \
+  --no-allow-unauthenticated \
+  --timeout=3600 --min-instances=0 --max-instances=3 --memory=1Gi --cpu=1 \
+  --set-env-vars="GOOGLE_CLOUD_PROJECT=YOUR_PROJECT_ID" \
+  --set-env-vars="GOOGLE_CLOUD_LOCATION=us-central1" \
+  --set-env-vars="GOOGLE_GENAI_LOCATION=global" \
+  --set-env-vars="GEMINI_MODEL=gemini-3.7-flash" \
+  --set-env-vars="EMBEDDING_MODEL=gemini-embedding-2" \
+  --set-env-vars="GOOGLE_GENAI_USE_VERTEXAI=TRUE" \
+  --set-env-vars="FIRESTORE_DATABASE=(default)" \
+  --set-env-vars="DAILY_USD_PER_SUBJECT=1.00" \
+  --set-env-vars="DAILY_USD_GLOBAL=10.00"
 ```
 
-### 開発環境に関する注意
+`--timeout=3600` keeps SSE subscriptions alive; the 300-second default drops
+them every five minutes.
 
-開発機に **Norton 等の SSL/TLS スキャン**が入っている場合、Google API への通信が
-再署名され、gRPC（Firestore）と HTTPS（OAuth）が別々の理由で失敗する。
-`scripts/make_ca_bundle.ps1` と [`app/local_tls.py`](app/local_tls.py) がこれを吸収する
-（証明書検証は無効化していない。詳細はモジュールの docstring 参照）。
-Cloud Run 上では `certs/` が存在しないため自動的に no-op になる。
+**Repeat `--set-env-vars` per variable.** Windows PowerShell does not split a
+comma-separated list, and the container fails to start with
+`could not convert string to float`. We shipped that bug once.
+
+To reach a private service:
+
+```bash
+gcloud run services proxy curricushift --region=us-central1 --project=YOUR_PROJECT_ID --port=8081
+```
 
 ---
 
-## Environment Variables
+## Environment variables
 
-`.env.example` を参照。
-
-| 変数 | 用途 |
-|---|---|
-| `GOOGLE_CLOUD_PROJECT` | GCPプロジェクトID |
-| `GOOGLE_CLOUD_LOCATION` | リージョン（既定: `us-central1`） |
-| `GEMINI_MODEL` | 使用するGeminiモデルID |
-| `FIRESTORE_DATABASE` | Firestoreデータベース名（既定: `(default)`） |
+| Variable | Purpose | Default |
+|---|---|---|
+| `GOOGLE_CLOUD_PROJECT` | GCP project ID | — |
+| `GOOGLE_CLOUD_LOCATION` | Region for Cloud Run / Vertex | `us-central1` |
+| `GOOGLE_GENAI_LOCATION` | Gemini endpoint (`global` recommended) | `global` |
+| `GEMINI_MODEL` | Reasoning model | `gemini-3.7-flash` |
+| `EMBEDDING_MODEL` | Chunk embeddings | `gemini-embedding-2` |
+| `FIRESTORE_DATABASE` | Firestore database name | `(default)` |
+| `DAILY_USD_PER_SUBJECT` | Per-learner daily spend cap | `1.00` |
+| `DAILY_USD_GLOBAL` | Global daily spend cap | `10.00` |
+| `COST_SHEET_ID` | Optional Google Sheet mirroring the ledger | unset |
 
 ---
 
 ## Tests
 
-各フェーズの合格判定は実インフラ・実資料に対して走らせる（モックを使わない）。
+Every check runs against **real infrastructure and real material**. No mocks —
+the failures we care about only appear with a live model and a live database.
 
-```powershell
-.\.venv\Scripts\python.exe scripts\make_fixtures.py      # テスト資料の生成
-.\.venv\Scripts\python.exe scripts\make_audio_memo.py    # 音声メモの生成（Gemini TTS）
+```bash
+.venv/bin/python scripts/make_fixtures_en.py     # generate sample materials
+.venv/bin/python scripts/make_audio_memo_en.py   # generate voice memos (TTS)
 
-.\.venv\Scripts\python.exe scripts\test_ingest.py        # Phase 2: 資料間の対応関係の検出
-.\.venv\Scripts\python.exe scripts\test_retrieval.py     # Phase 2: 語彙が違っても引き当てられるか
-.\.venv\Scripts\python.exe scripts\test_phase3.py        # Phase 3: 逆質問→初期DAG→永続化のE2E
-.\.venv\Scripts\python.exe scripts\test_phase4.py        # Phase 4: 4シナリオの変異トリガー
+.venv/bin/python scripts/test_ingest.py          # cross-material correspondence
+.venv/bin/python scripts/test_retrieval.py       # retrieval across a vocabulary gap
+.venv/bin/python scripts/test_phase3.py          # probe → initial DAG → persistence
+.venv/bin/python scripts/test_phase4.py          # four mutation triggers
 ```
-
-`test_phase3.py` は取り込み結果を `.cache/` に保存して再利用する。
-資料を変更したときは `--refresh` を付けて取り込み直す。
-
-デモ収録の状態リセット:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\demo_reset.py          # 空にする（資料投入から撮る）
-.\.venv\Scripts\python.exe scripts\demo_reset.py --seed   # 初期カリキュラムを投入（変異だけ撮る）
-```
-
-収録手順は [`docs/DEMO_RUNBOOK.md`](docs/DEMO_RUNBOOK.md)。
-
-### 実装上の落とし穴（記録）
-
-**構造化出力で必ず出させたいフィールドに既定値を置かない。**
-Pydantic で `Field(default_factory=list)` を付けると、生成される JSON Schema 上で
-そのフィールドが optional になる。するとモデルは最も生成コストの高いフィールドを
-丸ごと省略してくることがある。実際に `InitialCurriculumPlan.nodes` で発生し、
-`finish_reason=STOP` のまま `nodes` キー自体が無いレスポンスが返って、
-タイトルと根拠だけでノードが0件のカリキュラムが生成された。
-
-**空のグラフは検証を素通りする。**
-空集合は数学的には非巡回なので、閉路検出だけではノード0件のグラフを弾けない。
-`app/graph.py` の `find_issues` は空グラフを明示的にエラーとして扱う。
-
-**パッチ単体の検証では不十分。合成後のグラフを検証する。**
-パッチに含まれる node_id が全て実在していても、既存グラフと合成した結果に
-閉路が生まれることがある（例: 既に A→B→C がある状態で C→A の辺を足す）。
-`mutate_graph` は必ず適用後の全ノードに対して `find_issues` を通す。
-
-**「状態が変わったのに画面が変わらない」を疑う。**
-`PROMOTE_PRIORITY` は Firestore の priority を確かに書き換えるが、
-前提条件を持つノードは依存関係の層構造の上では動けない。層だけを描いていると
-「最優先に繰り上げました」と言われて画面が一切変わらない、という
-事実と表示の乖離が起きる（実際に発生した）。
-依存関係は縦の層で、推奨着手順はノード上の番号バッジで、別々に見せる。
-差分検出のシグネチャにも `order` を含める必要がある。
-
-**SSE と `--reload` は相性が悪い。**
-長時間つなぎっぱなしの SSE があると uvicorn の graceful shutdown が
-「Waiting for connections to close」で止まり、リロードもサーバー停止もできなくなる。
-`--timeout-graceful-shutdown` を必ず指定する。Cloud Run でもインスタンス終了が
-遅延する要因になる。
-
-**Veo は秒課金。押した瞬間に課金が走る作りにしない。**
-動画生成 API は既定では生成せず、キャッシュがあれば返し、無ければ 404 を返す。
-実際に生成するのは `generate=true` を明示したときだけ。
-UI は「生成済みのノードにだけ再生ボタンを出す」ため、画面操作から
-偶発的に課金が発生しない。加えて以下を守っている。
-
-- 同じノードで二度生成しない（ローカルキャッシュ）
-- 1リクエストの秒数上限（`MAX_DURATION_SECONDS`）
-- 生成対象を抽象概念ノード（concept / theory）に限定
-- 生成のたびに `media/cost_log.jsonl` へ概算費用と累計を追記
-
-単価表 `VEO_USD_PER_SECOND` はモデル変更時に必ず更新すること。
-放置すると概算費用が実費と乖離してログが意味を失う。
-
-**Cloud Run では `/healthz` がフロントエンドに横取りされる。**
-`/healthz` へのリクエストはコンテナに一度も到達せず、Google の 404 ページが返る
-（Cloud Run のログにアクセス記録すら残らない）。ローカルでは正常に動くため、
-本番へ出して初めて分かる。ヘルスチェックは `/api/healthz` に置いている。
-
-**Cloud Run の未認証アクセスは 403 ではなく 404。**
-`--no-allow-unauthenticated` のサービスに認証なしでアクセスすると、
-サービスの存在を秘匿するため 404 が返る。デプロイ失敗と見分けが付きにくい。
-
-**ユーザー資格情報では Cloud Run 用の ID トークンを作れない。**
-`gcloud auth print-identity-token --audiences=<URL>` はサービスアカウントでないと
-audience を指定できず、素の ID トークンは audience 不一致で弾かれる（やはり 404）。
-`gcloud run services proxy` を使う。
-
-**enum に「該当なし」を用意する。**
-`MutationType.NO_CHANGE` が無いと、モデルは相槌に対しても「何か変えなければ」と
-考えて不要なミューテーションを捏造する。同様に `MutationTrigger.NONE` が無いと、
-変更していないのに実在するトリガー名（「ペース変更要求」等）が履歴に記録され、
-監査ログに事実と異なる記述が残る。
-
-## Demo Scenarios
-
-4本のシナリオで同一の変異エンジンが動作することを確認する（デモ動画では1本を採用）。
-
-| # | ドメイン | 変異のトリガー |
-|---|---|---|
-| 1 | ADKマルチエージェント開発 | 技術的難易度への負荷 |
-| 2 | 料理の暗黙知の体系化 | 学習目的の変化（理解→伝達） |
-| 3 | 旅行商品の設計 | 外部の期日制約 |
-| 4 | AIガバナンス | 知識源そのものの更新（エージェント自律） |
 
 ---
 
-## Documents
+## What we got wrong (and how it is guarded now)
 
-| 文書 | 内容 |
-|---|---|
-| [`docs/PROPOSAL.md`](docs/PROPOSAL.md) | 企画書。審査基準への対応、設計判断、変更理由 |
-| [`docs/DEMO_RUNBOOK.md`](docs/DEMO_RUNBOOK.md) | デモ動画の収録手順（実測秒数入りの台本） |
-| [`docs/architecture.svg`](docs/architecture.svg) | アーキテクチャ図 |
+These are the defects that shaped the design. Each one is recorded because the
+fix is only meaningful next to the failure.
+
+**Never give a required list field a default.** In Pydantic,
+`Field(default_factory=list)` makes the field *optional* in the generated JSON
+Schema — and the model then omits the most expensive field entirely. We got a
+curriculum with a title, a rationale, and **zero nodes**, with
+`finish_reason=STOP`.
+
+**An empty graph passes cycle detection.** The empty set is acyclic. `find_issues`
+in `app/graph.py` rejects it explicitly.
+
+**Validate the merged graph, not the patch.** Every `node_id` in a patch can
+exist and the patch can still create a cycle once applied (A→B→C already exists;
+the patch adds C→A). `mutate_graph` validates after applying.
+
+**"State changed but the screen didn't" is a real failure mode.**
+`PROMOTE_PRIORITY` writes a new priority to Firestore, but a node with
+prerequisites cannot move in the *dependency* layout. The agent said "moved to
+the front" and nothing visibly moved. Dependencies are the vertical layers;
+recommended order is a badge on the node. Two different things, drawn
+differently.
+
+**Give every enum a "nothing to do" member.** Without `MutationType.NO_CHANGE`
+the model invents a mutation for a nod of agreement. Without
+`MutationTrigger.NONE` it records a real-sounding trigger for a change it did
+not make — and the audit log ends up containing a lie.
+
+**Set the trigger from the caller's fact, not the model's choice.** When we let
+the model pick, it wrote *"the learner said it was hard"* for mutations nobody
+had spoken about.
+
+**Judgment must live in one place.** The media-planning layer decided a
+hands-on step needed video; an older type-based rule inside the generator
+rejected it and returned 500. We had built the deciding layer and left the old
+gate in place.
+
+**Local disk is not storage on Cloud Run.** With `min-instances=0`, generated
+diagrams vanished after a few idle minutes — and because generation is metered,
+the learner would be **charged again** for the same diagram. Media now persists
+to Cloud Storage with local disk as a cache in front (`app/media_store.py`).
+
+**A condition that assumes it will be resolved runs away when it isn't.** The
+checkpoint layer kept trimming the curriculum because trimming did not fix the
+deadline overrun. It needed a cooldown, not a better threshold.
+
+**Cloud Run intercepts `/healthz`.** The request never reaches the container.
+Health checks live at `/api/healthz`.
+
+**Unauthenticated access to a private Cloud Run service returns 404, not 403** —
+indistinguishable from a failed deployment.
+
+**Veo bills per second, so the UI cannot make it easy.** Video generation
+returns 404 unless `generate=true` is passed explicitly, is cached per node,
+is capped in duration, and appends an estimate to `media/cost_log.jsonl`.
+
+---
+
+## Repository layout
+
+```
+app/            FastAPI application and the agent
+  tools/        ADK tools: ingest, probe, mutate, adapt, cards, media_plan, direction
+  graph.py      DAG validation (schema → references → cycles, on the merged graph)
+  ledger.py     Per-learner and global spend caps, reserved before each paid call
+  media_store.py  Generated media persistence (Cloud Storage + local cache)
+  static/       Single-page UI, Firestore-driven
+docs/           Architecture diagram, demo script, submission notes
+samples/en/     Deliberately messy English study material
+scripts/        Setup, tests, demo recording and video assembly
+```
 
 ---
 
 ## License
 
-MIT License. 詳細は [`LICENSE`](LICENSE) を参照。
+MIT — see [LICENSE](LICENSE).

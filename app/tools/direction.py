@@ -67,6 +67,13 @@ CLEAN_STEPS_FOR_AHEAD = 3
 # 1.0 ちょうどで鳴らすと、少しの遅れで毎回動いてしまう。
 OVERRUN_RATIO = 1.3
 
+# 同じ理由で続けて見直さないための間隔（学習の記録の件数）。
+#
+# 「間に合わない」は削っても解消しないことがある。削った直後もまだ
+# 足りなければ、次の採点でまた削り、カリキュラムが痩せ細るまで止まらない
+# （実測で起きた）。一度手を打ったら、学習が進むまで同じ理由では動かない。
+COOLDOWN_EVENTS = 4
+
 
 @dataclass
 class Snapshot:
@@ -212,7 +219,14 @@ def why_review(snap: Snapshot, state: dict) -> str | None:
 
     理由の文字列をそのまま判断へ渡す。「なぜ今なのか」を持たない
     見直しは、ただの引っかき回しになる。
+
+    直前に手を打ったばかりなら動かない。特に「間に合わない」は、
+    削っても解消しないことがある。そのまま繰り返すと、学習者が何も
+    していないのにカリキュラムが削られ続ける。
     """
+    since = snap.events - int(state.get("events_at_last_review", 0))
+    if state and since < COOLDOWN_EVENTS:
+        return None
     # --- 速すぎる ---------------------------------------------------------
     if snap.clean_steps >= CLEAN_STEPS_FOR_AHEAD and snap.struggled_steps == 0:
         return (f"{snap.clean_steps} 個のステップを一度も取りこぼさずに通っています。"
@@ -226,7 +240,6 @@ def why_review(snap: Snapshot, state: dict) -> str | None:
                     f"確保できるのは約 {int(available)} 分です。全部はこなせません。")
 
     # --- 節目 -------------------------------------------------------------
-    since = snap.events - int(state.get("events_at_last_review", 0))
     if since >= EVENTS_PER_REVIEW:
         return (f"前回の見直しから学習の記録が {since} 件たまりました。"
                 "ここまでの傾向を踏まえて、進路が妥当かを見ます。")

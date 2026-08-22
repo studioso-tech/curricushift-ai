@@ -936,17 +936,19 @@ body {
 /* 見せ場の間、地図の収まる幅を狭めて差分パネルの場所を空ける。
    preserveAspectRatio="meet" なので、枠が狭まれば中身は自動で
    縮んで左へ寄る。パネルの裏にノードが入ることが**構造的に**起きない。 */
-.canvas-wrap #canvas { transition: width .4s cubic-bezier(.22,.68,.32,1); }
 /* 見せ場の間は、地図が大きくても**必ず全体を収める**。
  *
  * 収まる場合と横スクロールする場合で処理を分けていたが、スクロール側では
  * 枠ごと横に流れるため、right 指定の差分パネルまで一緒に動いてしまった。
  * 経路が2つあることが原因なので、1つにする。
  * 縮んで小さくなっても、変わったノードは光っているので追える。 */
+/* スクロールは止める。枠ごと流れると、right 指定のパネルまで動く。
+   代わりに中身を平行移動して、変わった箇所を空いている側へ持ってくる。
+   縮めないので、**ステップが増えた人ほど読めなくなる**ということが起きない。 */
 .canvas-wrap.diff-open { overflow: hidden !important; }
-.canvas-wrap.diff-open #canvas {
-  width: calc(100% - 356px) !important;
-  height: 100% !important;
+.canvas-wrap #canvas { transition: transform .45s cubic-bezier(.22,.68,.32,1); }
+@media (prefers-reduced-motion: reduce) {
+  .canvas-wrap #canvas { transition: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .canvas-wrap #canvas { transition: none; }

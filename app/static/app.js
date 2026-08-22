@@ -779,10 +779,55 @@ function makeRoomForDiff(on) {
   const wrapEl = document.querySelector('.canvas-wrap');
   if (!wrapEl) return;
 
-  // 見せ場の間だけ、地図の描画域を左へ寄せてパネルの場所を空ける。
-  // 横スクロール中だと枠ごと流れてパネルまで動くので、位置も戻す。
   if (on) { wrapEl.scrollLeft = 0; wrapEl.scrollTop = 0; }
   wrapEl.classList.toggle('diff-open', on);
+  if (!on) svg.style.transform = '';
+}
+
+// 差分パネルの幅＋余白。CSS の .diff と揃えること。
+const DIFF_W = 356;
+
+/** 変わったノードを、パネルに覆われていない側の中央へ持ってくる。
+ *
+ * 縮めて全体を収める手もあるが、ステップが増えるほど小さくなり、
+ * **育ったカリキュラムほど見せ場が読めなくなる**。それでは逆である。
+ * 大きさは変えず、見たい場所を持ってくる。
+ */
+function frameChange() {
+  const wrapEl = document.querySelector('.canvas-wrap');
+  const spots = [...svg.querySelectorAll('.node.spot')];
+  if (!wrapEl || !spots.length) return;
+
+  // いま掛かっている移動量を差し引いて、素の位置で測る。
+  const cur = svg.style.transform;
+  svg.style.transition = 'none';
+  svg.style.transform = '';
+  const rs = spots.map(n => n.getBoundingClientRect());
+  const wr = wrapEl.getBoundingClientRect();
+  const sr = svg.getBoundingClientRect();
+
+  const box = {
+    left: Math.min(...rs.map(r => r.left)),
+    top: Math.min(...rs.map(r => r.top)),
+    right: Math.max(...rs.map(r => r.right)),
+    bottom: Math.max(...rs.map(r => r.bottom)),
+  };
+  const openW = Math.max(160, wr.width - DIFF_W);
+
+  let dx = (openW - (box.right - box.left)) / 2 - (box.left - wr.left);
+  let dy = (wr.height - (box.bottom - box.top)) / 2 - (box.top - wr.top);
+
+  // 動かしすぎて、地図の外の空白が出ないように止める。
+  dx = Math.min(0, Math.max(dx, openW - sr.width));
+  dy = Math.min(0, Math.max(dy, wr.height - sr.height));
+  if (sr.width  <= openW)     dx = 0;
+  if (sr.height <= wr.height) dy = 0;
+
+  svg.style.transform = cur;              // 元に戻してから
+  requestAnimationFrame(() => {           // 動きとして見せる
+    svg.style.transition = '';
+    svg.style.transform = `translate(${Math.round(dx)}px, ${Math.round(dy)}px)`;
+  });
 }
 
 function endSpotlight() {
@@ -871,7 +916,7 @@ function applySpotlight() {
   diffBox.appendChild(close);
 
   diffBox.classList.remove('hidden');
-  // 見せ場の間は地図全体が収まっているので、寄せる必要はない。
+  frameChange();
 }
 
 /** 変異の根拠を、学習者の言葉で言い直す。 */

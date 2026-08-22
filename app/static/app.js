@@ -562,6 +562,9 @@ async function buildCurriculum() {
     await refreshVideoState();
     await refreshVisualState();
     await refreshDueBadge();
+    // 判断はステップ数ぶんの LLM 呼び出しを含む。地図の表示を待たせないよう
+    // 裏で取る。届くまでは「全部要る」とみなすので、表示が壊れることはない。
+    refreshMediaPlan();
 
     // グラフの描画は SSE が担当する。ここでは会話だけ進める。
     const { col } = addMsg('agent', {
@@ -1907,12 +1910,35 @@ const slideIllust = document.getElementById('slide-illust');
 let stageMode = 'map';          // map | slide | cards
 let slideIndex = 0;             // 推奨着手順での位置
 let visualState = {};           // node_id -> {diagram, illustration, video}
+let mediaPlan = {};             // node_id -> {diagram, illustration, video, video_reason}
 
 async function refreshVisualState() {
   try {
     const res = await fetch(`/api/curricula/${CID}/visuals`);
     if (res.ok) visualState = await res.json();
   } catch (_) { /* 無くても地図は動く */ }
+}
+
+/** どのステップにどの形が要るか、エージェントの判断を取ってくる。
+ *
+ * これを見ずに全部作っていた。エージェントが「このステップは図解だけで
+ * よい」と決めていても、画面は挿絵を勝手に作りに行く。**払わなくてよい
+ * 費用を払い**、間に合わなければ空の箱が残る（収録で映った）。
+ *
+ * 判断層を作りながら、使う側が見ていなければ意味がない。
+ */
+async function refreshMediaPlan() {
+  try {
+    const res = await fetch(`/api/curricula/${CID}/media_plan?lang=${currentLang()}`);
+    if (res.ok) mediaPlan = (await res.json()).plans || {};
+  } catch (_) { /* 取れなければ従来どおり全部出す */ }
+}
+
+/** このステップに、この形の資料が要るか。判断が無ければ要るものとみなす。 */
+function wants(nodeId, kind) {
+  const plan = mediaPlan[nodeId];
+  if (!plan) return true;
+  return !!plan[kind];
 }
 
 /** スライドで辿る順序。参照資料は含めず、推奨着手順で並べる。 */
@@ -1997,7 +2023,15 @@ function renderSlide(index) {
   slideBox.querySelector('.slide-summary').textContent = node.summary || '';
 
   renderVisual(node, 'diagram', slideDiagram);
-  renderVisual(node, 'illustration', slideIllust);
+
+  // 挿絵が要らないと判断されたステップでは、枠ごと畳んで図解を広げる。
+  // 空の箱を残すと「読み込みに失敗した」に見える。判断の結果であって、
+  // 失敗ではない。
+  // 枠だけ畳む。要約と操作はそのまま右の列に残るので、崩れない。
+  const needIllust = wants(node.id, 'illustration');
+  slideIllust.classList.toggle('hidden', !needIllust);
+  if (needIllust) renderVisual(node, 'illustration', slideIllust);
+  else slideIllust.innerHTML = '';
   renderSlideActions(node);
   requestAnimationFrame(syncTutorClearance);
   prefetchNextVisual();
@@ -2308,6 +2342,7 @@ function connect() {
   await refreshVideoState();
   await refreshVisualState();
   await refreshDueBadge();
+  refreshMediaPlan();
   let view = null;
   try {
     const res = await fetch(`/api/curricula/${CID}/graph`);

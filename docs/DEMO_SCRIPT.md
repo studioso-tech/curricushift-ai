@@ -20,8 +20,8 @@ Demo & Production Readiness 30%**。4分は短いので、**どの場面がど�
 | **5. 答案による変異** | **1:42–2:22** | **Innovation（核心）** | **学習者が何も言っていないのに構造が変わる** |
 | **6. 忘却による再浮上** | **2:22–2:50** | **Innovation（核心）** | **時間の経過そのものがシグナルになる** |
 | 7. 出力の多様さ | 2:50–3:12 | Multimodal UX | 図解・挿絵・動画・音声が同じ知識から出る |
-| 8. アーキテクチャ | 3:12–3:52 | Architecture | 4層／3段フォールバック／構造化出力／**コスト台帳** |
-| 9. 締め | 3:52–4:00 | Production Readiness | 公開URLで今すぐ触れる |
+| 8. アーキテクチャ | 3:12–3:58 | Architecture | 4層／3段フォールバック／構造化出力／**コスト台帳** |
+| 9. 締め | 3:58–4:00 | Production Readiness | 公開URLで今すぐ触れる |
 
 **5と6が本命。**ここだけは尺を削らない。削るなら 2 と 7 を先に詰める。
 
@@ -237,7 +237,7 @@ Veo による**概念解説クリップ**、通勤中に聴ける**音声ブリ�
 
 ---
 
-## 8. アーキテクチャ — 3:12〜3:52
+## 8. アーキテクチャ — 3:12〜3:58
 
 **画面**: アーキテクチャ図（`docs/architecture.svg`）を全画面
 
@@ -253,6 +253,7 @@ Veo による**概念解説クリップ**、通勤中に聴ける**音声ブリ�
 > Not the one we hoped would.
 > And every paid call reserves budget before it runs — per user and overall.
 > A cost ledger, not an afterthought.
+> Two signals repair the route. A third asks whether the route still reaches the goal.
 
 **JA（内容解説）**
 基盤は Cloud Run 上の **ADK**、ステートレス。
@@ -296,8 +297,8 @@ URL をテロップで出し、READMEとリポジトリの共有先も併記す�
 
 # ナレーション全文（英語・読み上げ用）
 
-> 読み上げ速度 150 wpm 想定で約 3分52秒。間と効果音を詰めれば 4分に収まる。
-> 余裕は8秒しかないので、間を長く取りたい場合は下の「削り順」に従って場面7を詰める。
+> 読み上げ速度 150 wpm 想定で約 3分58秒。**余裕は2秒しかない。**
+> 間を取りたい場合は、下の「削り順」に従って場面7を詰めること。
 > **太字は強く読む箇所**。カッコ内は読まない。
 
 **(1 / 0:00)**
@@ -361,8 +362,9 @@ Grading falls back across three backends — local Gemma, Vertex, then Gemini �
 and the screen always shows **which one actually answered**. Not the one we hoped would.
 And **every paid call reserves budget before it runs** — per user and overall.
 A cost ledger, **not an afterthought**.
+Two signals repair the route. **A third asks whether the route still reaches the goal.**
 
-**(9 / 3:52)**
+**(9 / 3:58)**
 **It's live.** Not a prototype behind a login.
 Other tools test you and report a score.
 **Wayfinder rebuilds the plan from what your answers reveal — before you can put it into words.**
@@ -425,6 +427,7 @@ Veo による概念解説クリップ。通勤中に聴ける音声ブリーフ�
 画面には、**実際に応答したバックエンド**が表示されます。期待した方ではなく。
 そして、**課金の伴う処理はすべて、走る前に枠を確保します。**
 利用者ごとにも全体にも1日の上限があり、コストは後付けではなく台帳として持っています。
+**2つのシグナルが道を直します。3つ目は、その道がまだ目的に届くかを問い直します。**
 
 **(9)** **すでに公開されています。**ログインの向こうの試作品ではありません。
 他のツールはあなたを試して、点数を返します。

@@ -90,10 +90,22 @@ def cached_path(node_id: str) -> Path:
 
 
 def is_illustratable(node: CurriculumNode) -> bool:
-    """動画を作る価値があるノードか。
+    """動画を作る価値があるノードか ―― **判断が無いときの予備**。
 
-    実践や確認のノードに概念アニメーションを付けても情報が増えない。
-    抽象概念に限定することが、コスト面でも体験面でも正しい。
+    以前はこれが唯一の門番だった。しかし種別で決め打ちするのは間違いだった。
+
+        「乳化が壊れて、卵黄を足すと戻る」は hands_on だが、
+        **壊れてから戻るまでの途中**が理解の本体であり、
+        前後2枚の静止画では最も大事なところが抜け落ちる。
+
+    実際にエージェントはこのステップに動画が要ると判断し、理由もこう書いた。
+
+        Static before-and-after pictures cannot show the continuous textural
+        transition as mechanical whisking gradually re-incorporates separated
+        free oil into the fresh yolk's continuous phase.
+
+    種別ではなく**内容と学習者**で決めるのが app/tools/media_plan.py の役目で、
+    そちらの判断が優先される。ここはその判断がまだ無いときにだけ効く。
     """
     return node.type in ILLUSTRATABLE_TYPES
 
@@ -166,15 +178,14 @@ def generate_concept_video(
         model: Veo のモデルID。
         force: True でキャッシュを無視して再生成する。課金が発生するので既定は False。
 
-    Raises:
-        ValueError: 動画を作る対象として不適切なノードの場合。
-    """
-    if not is_illustratable(node):
-        raise ValueError(
-            f"{node.node_id} は種別 {node.type.value} のため動画生成の対象外です"
-            f"（対象: {', '.join(t.value for t in ILLUSTRATABLE_TYPES)}）"
-        )
+    Note:
+        **ここでは種別を見ない。**呼び出し側が既に判断を済ませている。
 
+        以前はここでも種別を確かめていたため、判断層が「動画が要る」と決めた
+        ステップでも、種別が合わなければ 500 で落ちた。門番が二重にあり、
+        しかも片方が古い基準のままだったということ。
+        判断は一箇所（media_plan）に置き、生成器は従う。
+    """
     seconds = max(1, min(duration_seconds, MAX_DURATION_SECONDS))
     out = cached_path(node.node_id)
 

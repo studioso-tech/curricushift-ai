@@ -834,6 +834,7 @@ function endSpotlight() {
   spotlight = null;
   clearTimeout(spotlightTimer);
   tutor.classList.remove('is-muted');
+  restMood();
   makeRoomForDiff(false);
   diffBox.classList.add('hidden');
   diffBox.innerHTML = '';
@@ -1721,10 +1722,84 @@ async function fetchQuiz(node, body) {
   });
 }
 
+/* ------------------------------------------------ 先生役の反応（作り置き）
+ *
+ * 表情は先に作ってある（scripts/make_mascot_poses.py）。学習中に生成すると
+ * 待ち時間が入り、支援ではなく邪魔になる。差し替えるだけなので即時・無料。
+ *
+ * **根拠のない賞賛はしない。**
+ *
+ * 採点は点数ではなく「どの要点を押さえたか／落としたか」を返す。反応は
+ * その実際の結果に結びつける。曖昧な答えを褒めれば、学習者は「これで
+ * 通じた」と学んでしまう。それは理解度を下げる方向の学習である。
+ *
+ * だから喜ぶのは全部押さえたときだけ。半分なら頷くにとどめ、落としたときは
+ * 責めずに本を開く。表情は判定そのものではなく、判定の運び手。
+ */
+
+const MOODS = ['cheer', 'nod', 'point', 'proud', 'think', 'welcome'];
+const MOOD_HOLD_MS = 4200;      // 見て分かる長さ。長すぎると貼り付いて見える
+let moodTimer = null;
+let moodStreak = 0;             // 続けて全部押さえた回数
+
+/** 先生役の表情を変える。しばらくしたら元へ戻る。 */
+function setMood(name, { hold = MOOD_HOLD_MS } = {}) {
+  if (!tutor || !MOODS.includes(name)) return;
+  clearTimeout(moodTimer);
+
+  const next = `/mascot/${name}.png`;
+  // 同じ絵に差し替えても動きが出ないので、いったん外してから当てる。
+  tutor.classList.remove('mood-in');
+  void tutor.offsetWidth;
+  tutor.src = next;
+  tutor.classList.add('mood-in');
+
+  if (hold > 0) moodTimer = setTimeout(restMood, hold);
+}
+
+/** 平常の姿へ戻す。 */
+function restMood() {
+  if (!tutor) return;
+  clearTimeout(moodTimer);
+  tutor.classList.remove('mood-in');
+  tutor.src = '/mascot.png?v=1';
+}
+
+/** 採点の結果から、どの反応が妥当かを決める。
+ *
+ * ここで見るのは**実際に押さえた要点の数**であって、当たったかどうかの
+ * 印象ではない。全部押さえたときだけ喜ぶ。
+ */
+function moodForGrade(r) {
+  const missing = (r.missing || []).length;
+  const covered = (r.covered || []).length;
+
+  if (missing === 0 && covered > 0) {
+    moodStreak += 1;
+    // 続けて押さえているときだけ、少し得意げになる。
+    // 毎回同じ喜び方だと、反応が結果を見ていないように見える。
+    return moodStreak >= 3 ? 'proud' : 'cheer';
+  }
+  moodStreak = 0;
+  if (covered > 0) return 'nod';     // 半分は取れている。そこは認める
+  return 'point';                    // 落とした。責めずに、一緒に見る
+}
+
 function renderGrade(box, r) {
   box.innerHTML = '';
   box.classList.remove('hidden');
   box.classList.toggle('is-correct', !!r.correct);
+
+  // 判定が出た瞬間に、先生役も同じことを言う。
+  //
+  // 地面に立っている先生役は覆いの裏なので見えない。反応は**視線のある所**、
+  // つまり判定文のすぐ隣に出す。別の場所で反応しても気づかれない。
+  const mood = moodForGrade(r);
+  const face = document.createElement('img');
+  face.className = 'quiz-mood mood-in';
+  face.src = `/mascot/${mood}.png`;
+  face.alt = '';
+  box.appendChild(face);
 
   const verdict = document.createElement('p');
   verdict.className = 'quiz-verdict';
@@ -2393,6 +2468,11 @@ cardsBox.addEventListener('click', async (e) => {
       }),
     });
     const r = await readBody(res);
+
+    // 復習は自己申告なので、採点ほど強く出ない。覚えていたら頷く程度。
+    // 忘れたときに落胆を返すと、正直に「忘れた」と押しにくくなる。
+    // 正直な申告こそがこの仕組みの入力なので、そこを痛くしてはいけない。
+    setMood(rate.dataset.rate === 'knew' ? 'nod' : 'point', { hold: 2600 });
 
     if (r.adaptation && r.adaptation.mutated) {
       // 忘却を根拠にステップが学習経路へ戻った。

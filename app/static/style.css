@@ -953,3 +953,31 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .canvas-wrap #canvas { transition: none; }
 }
+
+/* 先生役の表情の切り替え。
+   差し替えるだけだと「いつの間にか変わっている」ので、
+   一度だけ小さく弾ませて、変わったことに気づけるようにする。 */
+.tutor.mood-in { animation: moodPop .42s cubic-bezier(.34,1.56,.64,1); }
+@keyframes moodPop {
+  0%   { transform: scale(.9) translateY(6px); opacity: .75; }
+  60%  { transform: scale(1.04) translateY(-2px); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutor.mood-in { animation: none; }
+}
+
+/* 採点結果の隣に立つ先生役。
+   覆いの裏の先生役は見えないので、判定文のすぐ隣に置く。
+   別の場所で反応しても気づかれない。 */
+.quiz-result { position: relative; }
+.quiz-mood {
+  /* 反応しているのは**判定文**なので、その隣に置く。
+     下端に置くと、直後の別の内容の隣に見えてしまう（実測でそうなった）。 */
+  position: absolute; right: 8px; top: 8px;
+  width: auto; height: clamp(72px, 10vh, 104px);
+  pointer-events: none; user-select: none;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, .45));
+}
+/* 文が犬の下へ回り込まないよう、その分だけ空けておく */
+.quiz-result { padding-right: clamp(58px, 8vh, 88px); }

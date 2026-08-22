@@ -25,7 +25,7 @@ from pathlib import Path
 from google import genai
 from google.genai import types
 
-from app import i18n
+from app import i18n, retry
 from app.config import settings
 from app.schemas import CurriculumNode
 
@@ -106,7 +106,8 @@ def write_script(nodes: list[CurriculumNode], lang: str = i18n.DEFAULT) -> str:
         "chars": MAX_SCRIPT_CHARS,
     } + i18n.output_directive(lang)
 
-    response = _client().models.generate_content(
+    response = retry.generate(
+        _client(), what="音声の原稿",
         model=settings.gemini_model,
         contents=prompt,
         config=types.GenerateContentConfig(temperature=0.6),
@@ -141,7 +142,8 @@ def build_briefing(
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     script = write_script(target, lang)
 
-    response = _client().models.generate_content(
+    response = retry.generate(
+        _client(), what="音声の合成",
         model=TTS_MODEL,
         contents=script,
         config=types.GenerateContentConfig(

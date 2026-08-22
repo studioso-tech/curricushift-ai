@@ -36,7 +36,7 @@ from pathlib import Path
 from google import genai
 from google.genai import types
 
-from app import i18n
+from app import i18n, retry
 from app.config import settings
 from app.schemas import CurriculumNode
 
@@ -164,7 +164,8 @@ def generate_diagram(node: CurriculumNode, lang: str = i18n.DEFAULT, *, force: b
         "summary": node.summary or "（要約なし）",
     } + i18n.output_directive(lang)
 
-    response = _client().models.generate_content(
+    response = retry.generate(
+        _client(), what="図解の生成",
         model=settings.gemini_model,
         contents=prompt,
         config=types.GenerateContentConfig(temperature=0.4),
@@ -241,7 +242,8 @@ def generate_illustration(node: CurriculumNode, *, force: bool = False) -> tuple
     started = time.time()
 
     # 画像モデルへ渡す指示は英語で書かせる。日本語のまま渡すより安定する。
-    brief = _client().models.generate_content(
+    brief = retry.generate(
+        _client(), what="挿絵の指示文",
         model=settings.gemini_model,
         contents=IMAGE_BRIEF_PROMPT % {
             "title": node.title,
@@ -250,7 +252,8 @@ def generate_illustration(node: CurriculumNode, *, force: bool = False) -> tuple
         config=types.GenerateContentConfig(temperature=0.6),
     ).text or ""
 
-    response = _image_client().models.generate_content(
+    response = retry.generate(
+        _image_client(), what="挿絵の生成",
         model=IMAGE_MODEL,
         contents=brief.strip(),
         config=types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"]),

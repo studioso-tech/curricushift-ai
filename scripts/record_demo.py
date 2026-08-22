@@ -279,8 +279,12 @@ def pregenerate() -> None:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.status
         except urllib.error.HTTPError as e:
-            print(f"    ★ {path.split('?')[0]} → HTTP {e.code} "
-                  f"{e.read()[:100].decode('utf-8', 'replace')}")
+            # 本文をそのまま print すると、日本語のエラー文で端末の文字コードに
+            # 当たって**表示側が落ちる**。原因を知りたい場面で原因が消えるので、
+            # 端末に出せる文字だけに落としてから出す。
+            body = e.read()[:300].decode("utf-8", "replace")
+            safe = body.encode(sys.stdout.encoding or "utf-8", "replace")                        .decode(sys.stdout.encoding or "utf-8", "replace")
+            print(f"    ! {path.split('?')[0]} -> HTTP {e.code} {safe}")
             return e.code
 
     with urllib.request.urlopen(urllib.request.Request(api + "/graph", headers=hdr),
@@ -291,17 +295,39 @@ def pregenerate() -> None:
     if not ordered:
         fail("事前生成: ノードが無い")
 
+    # **判断を先に確定させる。**
+    #
+    # 以前はここで先頭ノードの動画を決め打ちで作っていた。エージェントが
+    # 「このステップは静止画で足りる」と判断すると 400 で落ちる。実際落ちた。
+    #
+    # さらに悪いことに、判断が保存される前に生成を頼むと、その場で判断し直され、
+    # 保存された判断と食い違う。先に /media_plan を叩いて確定させてから作る。
+    print("    どの形が要るかの判断…")
+    req = urllib.request.Request(api + "/media_plan?lang=en", headers=hdr)
+    with urllib.request.urlopen(req, timeout=600) as r:
+        plans = json.load(r).get("plans", {})
+
     # 図解と挿絵は多めに作る。スライドで1枚しか出せないと物足りない。
     # 図解は $0.005、挿絵は $0.02。5ステップぶんでも $0.13 で収まる。
     for node in ordered[:5]:
         nid = node["id"]
-        print(f"    図解 {node['title'][:40]}…")
-        call(f"/nodes/{nid}/diagram?generate=true&lang=en", 180)
-        print(f"    挿絵 …")
-        call(f"/nodes/{nid}/illustration?generate=true", 180)
+        plan = plans.get(nid, {})
+        if plan.get("diagram", True):
+            print(f"    図解 {node['title'][:40]}…")
+            call(f"/nodes/{nid}/diagram?generate=true&lang=en", 180)
+        if plan.get("illustration", True):
+            print("    挿絵 …")
+            call(f"/nodes/{nid}/illustration?generate=true", 180)
 
-    print("    概念動画（Veo・約66秒）…")
-    call(f"/nodes/{ordered[0]['id']}/video?generate=true", 420)
+    # 動画は**エージェントが要ると言ったステップだけ**。
+    # 判断に従わせることが、この仕組みの主張そのものでもある。
+    wants = [n for n in ordered if plans.get(n["id"], {}).get("video")]
+    if not wants:
+        print("    ★ どのステップも動画を要さないと判断された。カット7は静止画で構成する")
+    for node in wants[:1]:
+        print(f"    概念動画（Veo・約66秒） {node['title'][:34]}…")
+        print(f"      理由: {plans[node['id']].get('video_reason','')[:90]}")
+        call(f"/nodes/{node['id']}/video?generate=true", 420)
 
     print("    音声ブリーフィング（数分）…")
     call("/briefing?generate=true&lang=en", 900)

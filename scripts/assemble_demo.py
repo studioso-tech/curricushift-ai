@@ -57,8 +57,6 @@ PAD_COLOR = "0x14171a"      # app/static/style.css の --bg と同じ
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_narration import PLAYBACK_TEMPO as NARRATION_TEMPO  # noqa: E402
 
-# 冒頭の無音部分（場面0）。結論の断片を先に見せるところ。
-COLD_OPEN_SECONDS = 3.0
 
 
 @dataclass
@@ -93,13 +91,14 @@ class Piece:
 
 
 PLAN: list[Piece] = [
-    # 場面5の見せ場から3秒。**同じ素材を2回使う**のは意図的で、
-    # 結論の断片を先に置き、場面5で回収する。ナレーションは乗せない。
-    # 切り出し位置は測って決めること。覆いが載っている間は見せ場が映らない。
-    Piece("00_cold_open", "cut_05_mutation_quiz.mp4", (),
-          fixed_seconds=COLD_OPEN_SECONDS,
-          segments=[Segment(-10.0, -7.0, 1.0, "変異の瞬間だけ。無音")]),
-
+    # 冒頭に「場面5の見せ場を3秒だけ先出しする」案を入れていたが、外した。
+    #
+    # 意図は、静止した開始画面から始めずに動きで掴むこと。しかし通しで見ると、
+    # **本編がまだ何も説明していないうちに結論の画が出る**。何が起きたのか
+    # 分からないまま次へ行くので、掴みにならず、単に頭に別の絵が挟まる。
+    #
+    # 開始画面の静けさは、場面1の語り（「計画は変わらない」）と合っている。
+    # そこから始めてよい。
     # 場面1と2。カット1は落とし、ここが冒頭になる。
     Piece("01_02_open_ingest", "cut_02_ingest.mp4", (1, 2),
           segments=[

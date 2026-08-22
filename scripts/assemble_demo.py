@@ -1,58 +1,81 @@
-"""撮った素材を1本の動画に組み立てる。
+"""撮った素材とナレーションを1本の動画に組み立てる。
 
-なぜ台本でなく数字で持つか:
-    切り出す位置と速さを毎回手で探していると、撮り直すたびにやり直しになる。
-    素材は何度も撮り直す（実際に何度も撮り直した）。**どこをどう詰めるか**を
-    表として残しておけば、素材が変わっても同じ判断を当て直せる。
+**音声が主、映像が従。**
 
-尺の考え方:
-    目標 4分00秒。素材は6分を超えるので、100秒以上詰める必要がある。
+    映像に合わせて原稿を削ると、伝えたいことが先に削れる。
+    ナレーションの長さを測り、映像をその長さに合わせる。
+    待ち時間の早送りは自由に効くので、ずれは映像側で吸収できる。
 
-    詰めてよい場所と、詰めてはいけない場所がある。
+    各場面は「動かせない区間」と「伸縮する区間」に分けてある。
+    伸縮区間の速さは、**その場面の音声の長さから逆算**する。
+    台本の秒数を手で書くと、撮り直すたびに全部ずれる。
 
-        待っている時間      早送りしてよい。待ちは中身ではない
-        静止している時間    切ってよい。同じ絵が続くだけ
-        **変異の瞬間**      触らない。ここが主張そのもの
-        **語彙の橋**        触らない。第3層が目に見える唯一の場所
+詰めてよい場所と、詰めてはいけない場所:
 
-    早送りは 1.0 のまま残す区間と分けて指定する。全体を一律に速めると、
-    見せ場まで速くなって何が起きたか読めなくなる。
+    待っている時間      早送りしてよい。待ちは中身ではない
+    静止している時間    切ってよい。同じ絵が続くだけ
+    **変異の瞬間**      触らない。ここが主張そのもの
+    **語彙の橋**        触らない。第3層が目に見える唯一の場所
+
+場面1と2を1つにした理由:
+    別々に撮ったが、カット1の全編とカット2の冒頭が**同じ画面**だった。
+    どちらも「まだ地図が無い」状態で、犬と挨拶文が出ているだけ。
+    通しで見ると同じ絵が30秒続く。カット1を落とし、カット2に場面1の
+    ナレーションを乗せる。失われる画は無い。
 
 実行:
     .\\.venv\\Scripts\\python.exe scripts\\assemble_demo.py            # 組み立てる
     .\\.venv\\Scripts\\python.exe scripts\\assemble_demo.py --plan     # 尺だけ確認
+    .\\.venv\\Scripts\\python.exe scripts\\assemble_demo.py --silent   # 音声なしで作る
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import shutil
 import subprocess
-import sys
+import wave
 from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CUTS = ROOT / "media/demo_takes/cuts_final"
+NARR = ROOT / "media/demo_takes/narration"
 WORK = ROOT / "media/demo_takes/_assemble"
 OUT = ROOT / "media/demo_takes/wayfinder_demo_en.mp4"
 
-# 静止画（アーキテクチャ図）を何秒映すか
-ARCH_SECONDS = 40.0
+# YouTube 用の 16:9 版。収録は 1440x900（16:10）なので、そのまま上げると
+# 黒帯が自動で付く。帯を**画面と同じ色**にして、意図した余白に見せる。
+# 中身は縮めない。文字が読めなくなるほうが損。
+OUT_169 = ROOT / "media/demo_takes/wayfinder_demo_en_1080p.mp4"
+PAD_COLOR = "0x14171a"      # app/static/style.css の --bg と同じ
+
+# ナレーションの再生速度。
+#
+# 合成音は約 107 wpm で、そのままだと 4分54秒になる。1.25 倍で 134 wpm。
+# 通常の会話が 150 wpm 程度なので、**速めても普通よりまだ遅い**。
+# 急いだ印象にはならず、尺は4分に収まる。
+NARRATION_TEMPO = 1.25
+
+# 冒頭の無音部分（場面0）。結論の断片を先に見せるところ。
+COLD_OPEN_SECONDS = 3.0
 
 
 @dataclass
 class Segment:
     """素材から切り出す一区間。
 
-    start / end は素材の中の秒。end が None なら最後まで。
-    speed は 1.0 で等速、2.0 で倍速。
+    start / end は素材の中の秒。負の数は末尾からの位置。
+    素材は撮り直すたびに尺が変わるので、「最後の6秒（＝語彙の橋）」のように
+    **中身に紐づけた指定**でないと持たない。
+
+    speed が None のとき、その区間は「伸縮する区間」になる。
+    場面全体が音声の長さに収まるよう、速さを逆算する。
     """
 
     start: float = 0.0
     end: float | None = None
-    speed: float = 1.0
+    speed: float | None = 1.0
     note: str = ""
 
 
@@ -61,65 +84,70 @@ class Piece:
     """完成尺での1場面。"""
 
     name: str
-    source: str                       # 素材のファイル名。画像なら .png
+    source: str                         # 素材のファイル名。画像なら .png
+    # 対応する台本の場面番号。1つの映像に複数の場面の語りが乗ることがある。
+    # 場面1と2は同じ画面の上で語られるので、1つの映像に2つ載せる。
+    narration: tuple[int, ...] = ()
     segments: list[Segment] = field(default_factory=list)
-    target: float = 0.0               # 目安の尺（秒）。確認用
-    protect: bool = False             # 詰めてはいけない場面
+    fixed_seconds: float | None = None  # 音声が無い場面の尺
 
 
-# --- 構成 -------------------------------------------------------------------
-#
-# 場面0 は場面5の見せ場から切り出す。**同じ素材を2回使う**のは意図的で、
-# 冒頭で結論の断片を見せ、場面5で回収する。場面1は22秒あるが画面が一度も
-# 動かないため、そこへいきなり入ると最初の20秒で離脱される。
 PLAN: list[Piece] = [
-    Piece("00_cold_open", "cut_05_mutation_quiz.mp4", target=3.0, protect=True,
-          # 覆いが載っている間は見せ場が見えない。取れてから 43 秒地点で
-          # 地図が沈む。**実際に映っている場所**を測って決めること。
-          segments=[Segment(-10.0, -7.0, note="変異の瞬間だけ。音声なし")]),
+    # 場面5の見せ場から3秒。**同じ素材を2回使う**のは意図的で、
+    # 結論の断片を先に置き、場面5で回収する。ナレーションは乗せない。
+    # 切り出し位置は測って決めること。覆いが載っている間は見せ場が映らない。
+    Piece("00_cold_open", "cut_05_mutation_quiz.mp4", (),
+          fixed_seconds=COLD_OPEN_SECONDS,
+          segments=[Segment(-10.0, -7.0, 1.0, "変異の瞬間だけ。無音")]),
 
-    Piece("01_problem", "cut_01_opening.mp4", target=14.0,
-          segments=[Segment(0, 14, note="静止しているので前半だけ")]),
-
-    Piece("02_ingest", "cut_02_ingest.mp4", target=26.0,
+    # 場面1と2。カット1は落とし、ここが冒頭になる。
+    Piece("01_02_open_ingest", "cut_02_ingest.mp4", (1, 2),
           segments=[
-              Segment(0, 12, 1.0, "資料を渡すところは等速"),
-              Segment(12, -6, 9.0, "読み込みの待ちは畳む"),
-              Segment(-6, None, 1.0, "**語彙の橋。ここは触らない**"),
+              Segment(0, 13, 1.0, "開始画面〜資料を渡すところ"),
+              Segment(13, -6, None, "読み込みの待ち。ここで尺を吸収する"),
+              Segment(-6, None, 1.0, "**語彙の橋。触らない**"),
           ]),
 
-    Piece("03_build", "cut_03_build.mp4", target=22.0,
+    Piece("03_build", "cut_03_build.mp4", (3,),
           segments=[
-              Segment(0, 8, 1.0, "橋が残っている間"),
-              Segment(8, -8, 4.2, "逆質問への回答は畳む"),
-              Segment(-8, None, 1.0, "地図が描かれる瞬間は等速"),
+              # 音声が 22 秒に対し素材は 43 秒。守る区間を広く取ると、
+              # 残りが 4 倍を超えて何をしているか読めなくなる。
+              # ここは「答えて、地図ができる」だけなので、頭と尻を短くする。
+              Segment(0, 4, 1.0, "橋が残っている間"),
+              Segment(4, -7, None, "逆質問への回答。ここで吸収"),
+              Segment(-7, None, 1.0, "地図が描かれる瞬間は等速"),
           ]),
 
-    Piece("04_speech", "cut_04_mutation_speech.mp4", target=24.0, protect=True,
-          segments=[Segment(0, None, 1.1, "ほぼ等速")]),
-
-    Piece("05_quiz", "cut_05_mutation_quiz.mp4", target=48.0, protect=True,
+    Piece("04_speech", "cut_04_mutation_speech.mp4", (4,),
           segments=[
-              Segment(0, 6, 2.0, "問題が出るまでは畳む"),
-              Segment(6, None, 1.0, "**答案から変異まで。触らない**"),
+              Segment(0, -9, None, "入力するところ"),
+              Segment(-9, None, 1.0, "**発話による変異。触らない**"),
           ]),
 
-    Piece("06_forgetting", "cut_06_mutation_forgetting.mp4", target=34.0, protect=True,
+    Piece("05_quiz", "cut_05_mutation_quiz.mp4", (5,),
           segments=[
-              Segment(0, 5, 2.0, "カードが出るまで"),
-              Segment(5, None, 1.0, "**忘却から再浮上まで。触らない**"),
+              Segment(0, -10, None, "問題・解答・採点。ここで吸収"),
+              Segment(-10, None, 1.0, "**答案による変異。触らない**"),
           ]),
 
-    Piece("07_multimodal", "cut_07_multimodal.mp4", target=22.0,
-          segments=[Segment(0, None, 1.55, "1枚あたりを短く")]),
+    Piece("06_forgetting", "cut_06_mutation_forgetting.mp4", (6,),
+          segments=[
+              Segment(0, -12, None, "カードを忘れるまで"),
+              Segment(-12, None, 1.0, "**忘却による再浮上。触らない**"),
+          ]),
 
-    Piece("08_architecture", "cut_08_architecture.png", target=ARCH_SECONDS,
-          segments=[Segment(0, ARCH_SECONDS, note="静止画。ナレーションに合わせる")]),
+    Piece("07_multimodal", "cut_07_multimodal.mp4", (7,),
+          segments=[Segment(0, None, None, "1枚あたりの長さで調整")]),
 
-    Piece("09_closing", "cut_09_closing.mp4", target=7.0,
-          segments=[Segment(0, 7, note="最終形の地図")]),
+    Piece("08_architecture", "cut_08_architecture.png", (8,),
+          segments=[Segment(0, None, 1.0, "静止画。音声の長さぶん映す")]),
+
+    Piece("09_closing", "cut_09_closing.mp4", (9,),
+          segments=[Segment(0, None, None, "最終形の地図。動きが無いので伸ばせる")]),
 ]
 
+
+# --- 計測 -------------------------------------------------------------------
 
 def duration(path: Path) -> float:
     out = subprocess.run(
@@ -129,55 +157,104 @@ def duration(path: Path) -> float:
     return float(out.stdout.strip())
 
 
-def resolve(t: float | None, total: float) -> float:
-    """負の数は末尾からの位置とみなす。
+def narration_path(num: int) -> Path:
+    return NARR / f"{num:02d}.wav"
 
-    素材の尺は撮り直すたびに変わる。末尾からの指定にしておけば、
-    「最後の6秒」のような**中身に紐づいた指定**が撮り直しに耐える。
-    """
+
+def narration_seconds(nums) -> float:
+    """速度調整**後**の合計の長さ。映像を合わせる先はこちら。"""
+    total = 0.0
+    for num in nums:
+        p = narration_path(num)
+        if not p.exists():
+            continue
+        with wave.open(str(p), "rb") as f:
+            total += f.getnframes() / f.getframerate() / NARRATION_TEMPO
+    return total
+
+
+def resolve(t: float | None, total: float) -> float:
     if t is None:
         return total
     return total + t if t < 0 else t
 
 
-def build_piece(piece: Piece) -> tuple[Path, float]:
-    """1場面を組み立てて、出来たファイルと尺を返す。"""
+def target_of(piece: Piece) -> float:
+    if piece.fixed_seconds is not None:
+        return piece.fixed_seconds
+    return narration_seconds(piece.narration)
+
+
+def flex_speed(piece: Piece, raw: float):
+    """伸縮区間の速さを、音声の長さから逆算する。
+
+    Returns:
+        (伸縮区間の速さ, [(区間, 開始, 終了), …])
+    """
+    spans = []
+    fixed = 0.0
+    flex_raw = 0.0
+    for seg in piece.segments:
+        a, b = resolve(seg.start, raw), resolve(seg.end, raw)
+        if b - a <= 0.05:
+            continue
+        spans.append((seg, a, b))
+        if seg.speed is None:
+            flex_raw += b - a
+        else:
+            fixed += (b - a) / seg.speed
+
+    target = target_of(piece)
+    if flex_raw <= 0 or target <= 0:
+        return 1.0, spans
+
+    room = target - fixed
+    if room <= 0.4:
+        # 動かせない区間だけで音声より長い。原稿か素材を見直す合図。
+        print(f"  ★ {piece.name}: 触れない区間だけで {fixed:.1f} 秒あり、"
+              f"音声 {target:.1f} 秒に収まらない")
+        return 8.0, spans
+    return max(0.25, flex_raw / room), spans
+
+
+# --- 組み立て ---------------------------------------------------------------
+
+def build_piece(piece: Piece):
     src = CUTS / piece.source
     if not src.exists():
         raise SystemExit(f"素材が無い: {src}")
 
     dest = WORK / f"{piece.name}.mp4"
+    target = target_of(piece)
 
-    # 静止画は、指定秒数の動画にする。
+    # 静止画は、音声の長さぶんの動画にする。
     if src.suffix.lower() == ".png":
-        secs = piece.segments[0].end or ARCH_SECONDS
+        secs = max(2.0, target)
         subprocess.run(
-            ["ffmpeg", "-v", "error", "-loop", "1", "-i", str(src), "-t", str(secs),
+            ["ffmpeg", "-v", "error", "-loop", "1", "-i", str(src), "-t", f"{secs:.2f}",
              "-vf", "scale=1440:900,fps=25", "-pix_fmt", "yuv420p",
              "-c:v", "libx264", "-crf", "20", str(dest), "-y"], check=True)
         return dest, secs
 
-    total = duration(src)
-    parts: list[Path] = []
-    made = 0.0
+    raw = duration(src)
+    speed, spans = flex_speed(piece, raw)
 
-    for i, seg in enumerate(piece.segments):
-        a = resolve(seg.start, total)
-        b = resolve(seg.end, total)
-        if b - a <= 0.05:
-            continue
+    parts = []
+    for i, (seg, a, b) in enumerate(spans):
+        sp = speed if seg.speed is None else seg.speed
         part = WORK / f"{piece.name}_{i}.mp4"
-        # -ss を -i の前に置くと速いが、キーフレームに寄る。
-        # 見せ場の頭がずれると台無しなので、後ろに置いて正確に切る。
-        cmd = ["ffmpeg", "-v", "error", "-i", str(src), "-ss", f"{a:.2f}",
-               "-to", f"{b:.2f}"]
-        if abs(seg.speed - 1.0) > 0.01:
-            cmd += ["-filter:v", f"setpts=PTS/{seg.speed}"]
-        cmd += ["-an", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p",
-                str(part), "-y"]
-        subprocess.run(cmd, check=True)
+        # 切り出しも速度もフィルタ内で行う。
+        #
+        # -ss / -to で切ってから setpts で遅くすると、-to が**出力側の時刻**と
+        # 解釈されて、遅くしたぶんが切り戻される。締めの場面を 8.4 秒から
+        # 18 秒へ伸ばしたつもりが 8.4 秒のままだった（実測）。
+        # trim を filter に入れれば、この曖昧さが消える。
+        vf = f"trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{sp:.4f}"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(src), "-vf", vf,
+             "-an", "-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p",
+             "-r", "25", str(part), "-y"], check=True)
         parts.append(part)
-        made += (b - a) / seg.speed
 
     if not parts:
         raise SystemExit(f"{piece.name}: 切り出せる区間が無い")
@@ -193,68 +270,139 @@ def build_piece(piece: Piece) -> tuple[Path, float]:
         for p in parts:
             p.unlink(missing_ok=True)
 
-    return dest, made
+    return dest, duration(dest)
+
+
+def build_narration(made):
+    """場面ごとの音声を、映像の位置に合わせて1本にする。
+
+    足りない分は無音で埋める。**音声を伸ばして合わせない。**
+    伸ばすと話速が場面ごとに変わり、聴いていて落ち着かない。
+    """
+    have = [n for p, _ in made for n in p.narration if narration_path(n).exists()]
+    if not have:
+        print("  ナレーションが無いので無音のままにする")
+        return None
+
+    parts = []
+    for i, (piece, secs) in enumerate(made):
+        part = WORK / f"aud_{i:02d}.wav"
+        srcs = [narration_path(n) for n in piece.narration if narration_path(n).exists()]
+
+        if not srcs:
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-f", "lavfi",
+                 "-i", "anullsrc=r=24000:cl=mono", "-t", f"{secs:.2f}",
+                 str(part), "-y"], check=True)
+            parts.append(part)
+            continue
+
+        # 1つの映像に複数の場面の語りが乗る場合は、先につないでから速度を変える。
+        # 場面ごとに速度を変えると、同じ画面の上で話速が変わって落ち着かない。
+        if len(srcs) == 1:
+            joined = srcs[0]
+        else:
+            jl = WORK / f"aud_{i:02d}_src.txt"
+            jl.write_text("".join("file '" + q.as_posix() + "'\n" for q in srcs),
+                          encoding="utf-8")
+            joined = WORK / f"aud_{i:02d}_src.wav"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0",
+                            "-i", str(jl), "-c", "copy", str(joined), "-y"], check=True)
+
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(joined),
+             "-filter:a", f"atempo={NARRATION_TEMPO},apad",
+             "-t", f"{secs:.2f}", "-ar", "24000", "-ac", "1",
+             str(part), "-y"], check=True)
+        parts.append(part)
+
+    lst = WORK / "audio.txt"
+    lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), encoding="utf-8")
+    out = WORK / "narration.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0",
+                    "-i", str(lst), "-c", "copy", str(out), "-y"], check=True)
+    return out
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--plan", action="store_true", help="尺の見積もりだけ出す")
+    ap.add_argument("--silent", action="store_true", help="ナレーションを乗せない")
     args = ap.parse_args()
 
     WORK.mkdir(parents=True, exist_ok=True)
 
-    print(f"{'場面':<18}{'素材':>8}{'完成':>8}   方針")
-    print("-" * 78)
+    print(f"{'場面':<20}{'素材':>8}{'音声':>8}{'完成':>8}   伸縮")
+    print("-" * 74)
 
-    rows, total_src, total_out = [], 0.0, 0.0
+    plan_rows, total_out = [], 0.0
     for piece in PLAN:
         src = CUTS / piece.source
         if not src.exists():
             print(f"  ★ 素材が無い: {piece.source}")
             continue
-        raw = ARCH_SECONDS if src.suffix.lower() == ".png" else duration(src)
-
-        est = sum(
-            max(0.0, resolve(s.end, raw) - resolve(s.start, raw)) / s.speed
-            for s in piece.segments
-        )
-        mark = " ★" if piece.protect else "  "
-        print(f"{piece.name:<18}{raw:7.1f}s{est:7.1f}s{mark} {piece.segments[0].note}")
-        for s in piece.segments[1:]:
-            print(f"{'':<18}{'':>8}{'':>8}   {s.note}")
-        rows.append((piece, est))
-        total_src += raw
+        target = target_of(piece)
+        if src.suffix.lower() == ".png":
+            raw, est, sp = 0.0, max(2.0, target), 1.0
+        else:
+            raw = duration(src)
+            sp, spans = flex_speed(piece, raw)
+            est = sum((b - a) / (sp if s.speed is None else s.speed) for s, a, b in spans)
+        rate = "-" if abs(sp - 1.0) < 0.01 else f"{sp:.2f} 倍"
+        print(f"{piece.name:<20}{raw:7.1f}s{target:7.1f}s{est:7.1f}s   {rate}")
+        plan_rows.append((piece, est))
         total_out += est
 
-    print("-" * 78)
-    print(f"{'合計':<18}{total_src:7.1f}s{total_out:7.1f}s"
-          f"   = {int(total_out // 60)}分{int(total_out % 60):02d}秒")
-    diff = total_out - 240
-    print(f"{'目標 4分00秒との差':<18}{'':>8}{diff:+7.1f}s")
-    print("★ は詰めてはいけない場面")
+    print("-" * 74)
+    print(f"{'合計':<20}{'':>8}{'':>8}{total_out:7.1f}s   "
+          f"= {int(total_out // 60)}分{int(total_out % 60):02d}秒")
 
     if args.plan:
         return 0
 
     print("\n組み立て中…")
-    made: list[tuple[Path, float]] = []
-    for piece, _ in rows:
+    made, files = [], []
+    for piece, _ in plan_rows:
         dest, secs = build_piece(piece)
-        print(f"  {piece.name:<18}{secs:6.1f}s")
-        made.append((dest, secs))
+        print(f"  {piece.name:<20}{secs:6.1f}s")
+        made.append((piece, secs))
+        files.append(dest)
 
-    lst = WORK / "all.txt"
-    lst.write_text("".join(f"file '{p.as_posix()}'\n" for p, _ in made),
-                   encoding="utf-8")
+    lst = WORK / "video.txt"
+    lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in files), encoding="utf-8")
+    silent = WORK / "video.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0",
-                    "-i", str(lst), "-c", "copy", str(OUT), "-y"], check=True)
+                    "-i", str(lst), "-c", "copy", str(silent), "-y"], check=True)
+
+    if args.silent:
+        shutil.copy(str(silent), str(OUT))
+    else:
+        print("\nナレーションを乗せる…")
+        audio = build_narration(made)
+        if audio is None:
+            shutil.copy(str(silent), str(OUT))
+        else:
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-i", str(silent), "-i", str(audio),
+                 "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+                 "-shortest", str(OUT), "-y"], check=True)
 
     final = duration(OUT)
+    size = OUT.stat().st_size // 1024 // 1024
     print(f"\n{OUT}")
-    print(f"  {final:.1f} 秒 = {int(final // 60)}分{int(final % 60):02d}秒 / "
-          f"{OUT.stat().st_size // 1024 // 1024} MB")
-    if final > 245:
-        print("  ★ 4分を超えている。PLAN の speed を上げて詰めること")
+    print(f"  {final:.1f} 秒 = {int(final // 60)}分{int(final % 60):02d}秒 / {size} MB")
+
+    # YouTube 用の 16:9 版。1920x1080 に収め、余白は画面と同じ色で埋める。
+    print("\n16:9 版を書き出す…")
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(OUT),
+         "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,"
+                f"pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color={PAD_COLOR}",
+         "-c:v", "libx264", "-crf", "19", "-preset", "slow", "-pix_fmt", "yuv420p",
+         "-c:a", "aac", "-b:a", "192k", str(OUT_169), "-y"], check=True)
+    print(f"{OUT_169}")
+    print(f"  {duration(OUT_169):.1f} 秒 / "
+          f"{OUT_169.stat().st_size // 1024 // 1024} MB / 1920x1080")
     return 0
 
 

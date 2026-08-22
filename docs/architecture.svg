@@ -1,165 +1,198 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 800" width="1180" height="800" font-family="'Segoe UI','Noto Sans JP',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" width="1440" height="900"
+     font-family="'Segoe UI','Noto Sans JP',sans-serif">
+  <!--
+    Wayfinder — Architecture
+
+    この図はデモ動画で 46 秒間ずっと映る。読ませることが目的なので、
+    要素を詰め込まず、目が最初に行く場所を1つに絞ってある。
+    中央の mutate_graph と、そこへ入る**3本のシグナル**がそれ。
+
+    配色は画面（暗色）に合わせた。明るい図を挟むと動画で白く飛ぶ。
+  -->
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#5b6b78"/>
-    </marker>
-    <marker id="arrowAccent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1c7a52"/>
-    </marker>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7"
+            orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7c8b96"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8"
+            orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#4fd394"/></marker>
+    <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8"
+            orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#f0b45f"/></marker>
     <style>
-      .lbl   { font-size: 13px; fill: #1b1e1a; font-weight: 600; }
-      .sub   { font-size: 11px; fill: #5c6259; }
-      .mono  { font-size: 10.5px; fill: #5c6259; font-family: 'JetBrains Mono','Consolas',monospace; }
-      .badge { font-size: 10px; fill: #125c3d; font-family: 'JetBrains Mono','Consolas',monospace; font-weight: 600; }
-      .zone  { font-size: 11px; fill: #8a9199; font-family: 'JetBrains Mono','Consolas',monospace; letter-spacing: .08em; }
-      .title { font-size: 20px; fill: #1b1e1a; font-weight: 700; }
-      .note  { font-size: 11.5px; fill: #5c6259; }
-      .flow  { stroke: #5b6b78; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
-      .flowA { stroke: #1c7a52; stroke-width: 2; fill: none; marker-end: url(#arrowAccent); }
+      .t     { font-size: 26px; fill: #e8ebed; font-weight: 700; }
+      .tag   { font-size: 13px; fill: #96a1aa; }
+      .zone  { font-size: 12px; fill: #7c8b96; font-family: 'JetBrains Mono','Consolas',monospace;
+               letter-spacing: .1em; }
+      .lbl   { font-size: 15px; fill: #e8ebed; font-weight: 600; }
+      .sub   { font-size: 12.5px; fill: #96a1aa; }
+      .mono  { font-size: 12px; fill: #96a1aa; font-family: 'JetBrains Mono','Consolas',monospace; }
+      .mg    { font-size: 12px; fill: #4fd394; font-family: 'JetBrains Mono','Consolas',monospace;
+               font-weight: 600; }
+      .note  { font-size: 12.5px; fill: #7c8b96; }
+      .card    { fill: #1f2429; stroke: #2e353c; stroke-width: 1.2; rx: 10; }
+      .zonebox { fill: #171b1f; stroke: #262d34; stroke-width: 1; rx: 14; }
+      .hero    { fill: #16302a; stroke: #4fd394; stroke-width: 2; rx: 12; }
+      .sig     { fill: #1f2429; stroke: #4fd394; stroke-width: 1.4; rx: 9; }
+      .warm    { fill: #2a2318; stroke: #f0b45f; stroke-width: 1.4; rx: 10; }
+      .flow  { stroke: #7c8b96; stroke-width: 1.6; fill: none; marker-end: url(#a); }
+      .flowG { stroke: #4fd394; stroke-width: 2.2; fill: none; marker-end: url(#ag); }
+      .flowO { stroke: #f0b45f; stroke-width: 2;   fill: none; marker-end: url(#ao); }
       .dash  { stroke-dasharray: 5 4; }
-      .card  { fill: #ffffff; stroke: #e2decf; stroke-width: 1.2; rx: 10; }
-      .zonebox { fill: #faf8f3; stroke: #e8e4d6; stroke-width: 1; rx: 14; }
-      .accentbox { fill: #e4f1e9; stroke: #1c7a52; stroke-width: 1.6; rx: 10; }
     </style>
   </defs>
 
-  <rect width="1180" height="800" fill="#ffffff"/>
+  <rect width="1440" height="900" fill="#14171a"/>
 
-  <text x="40" y="46" class="title">CurricuShift AI — Architecture</text>
-  <text x="40" y="68" class="note">散らかった知識ストリームを、対話のたびに組み替わる DAG 型カリキュラムへ変換する協調エージェント</text>
+  <text x="40" y="48" class="t">Wayfinder <tspan fill="#4fd394" font-size="17">— Architecture</tspan></text>
+  <text x="40" y="72" class="tag">Read the signals. Change the course. — a curriculum that rewrites itself from evidence the learner has not yet put into words</text>
 
-  <!-- ================= 入力 ================= -->
-  <rect x="40" y="100" width="200" height="230" class="zonebox"/>
-  <text x="56" y="124" class="zone">MESSY INPUT</text>
+  <!-- ========================= 入力 ========================= -->
+  <rect x="36" y="100" width="212" height="228" class="zonebox"/>
+  <text x="52" y="124" class="zone">MESSY INPUT</text>
+  <rect x="52" y="136" width="180" height="40" class="card"/>
+  <text x="66" y="153" class="lbl">Book / PDF</text>
+  <text x="66" y="169" class="sub">formal vocabulary</text>
+  <rect x="52" y="182" width="180" height="40" class="card"/>
+  <text x="66" y="199" class="lbl">Handwritten notes</text>
+  <text x="66" y="215" class="sub">the learner's own words</text>
+  <rect x="52" y="228" width="180" height="40" class="card"/>
+  <text x="66" y="245" class="lbl">Voice memos</text>
+  <text x="66" y="261" class="sub">never transcribed</text>
+  <rect x="52" y="274" width="180" height="40" class="card"/>
+  <text x="66" y="291" class="lbl">Articles, scraps</text>
+  <text x="66" y="307" class="sub">unsorted, mixed</text>
 
-  <rect x="56" y="138" width="168" height="40" class="card"/>
-  <text x="70" y="156" class="lbl">講義 PDF・書籍</text>
-  <text x="70" y="171" class="sub">application/pdf</text>
+  <!-- ========================= エージェント ========================= -->
+  <rect x="286" y="100" width="592" height="640" class="zonebox"/>
+  <text x="302" y="124" class="zone">AGENT — Google ADK on Cloud Run (stateless)</text>
+  <text x="302" y="142" class="mono">Gemini 3.7 Flash · Gemma 4 · Veo 3.1 Fast · gemini-3.1-flash-lite-image · TTS</text>
 
-  <rect x="56" y="186" width="168" height="40" class="card"/>
-  <text x="70" y="204" class="lbl">手書きノートの写真</text>
-  <text x="70" y="219" class="sub">image/png, jpeg</text>
+  <!-- 第1層 対話 -->
+  <rect x="302" y="156" width="560" height="66" class="card"/>
+  <text x="318" y="177" class="lbl">L1 · Dialogue <tspan class="mono" fill="#7c8b96">ingest_multimodal / socratic_probe</tspan></text>
+  <text x="318" y="196" class="sub">Reads across every format at once. Finds where the learner's words and the book's words</text>
+  <text x="318" y="212" class="sub">describe the same thing. Asks back only what the materials cannot answer.</text>
 
-  <rect x="56" y="234" width="168" height="40" class="card"/>
-  <text x="70" y="252" class="lbl">音声メモ</text>
-  <text x="70" y="267" class="sub">audio/wav, mp3</text>
+  <!-- 第3層 知識 -->
+  <rect x="302" y="230" width="560" height="62" class="card"/>
+  <text x="318" y="251" class="lbl">L3 · Knowledge <tspan class="mono" fill="#7c8b96">vocabulary book · learning slots · KNN retrieval</tspan></text>
+  <text x="318" y="270" class="sub">"push-back" ⇄ "myosin contraction". Every generated step is anchored back to the</text>
+  <text x="318" y="286" class="sub">learner's own material — matched in code, not merely requested in a prompt.</text>
 
-  <rect x="56" y="282" width="168" height="34" class="card"/>
-  <text x="70" y="303" class="lbl">Web 記事・テキスト</text>
+  <!-- ============ 3つのシグナル ============ -->
+  <text x="302" y="322" class="zone">THREE SIGNALS</text>
+  <rect x="302" y="332" width="180" height="86" class="sig"/>
+  <text x="316" y="352" class="lbl">What they say</text>
+  <text x="316" y="371" class="sub">"too hard", "already</text>
+  <text x="316" y="386" class="sub">know this", a deadline</text>
+  <text x="316" y="408" class="mg">user_frustration …</text>
 
-  <!-- ================= エージェント ================= -->
-  <rect x="300" y="100" width="430" height="430" class="zonebox"/>
-  <text x="316" y="124" class="zone">AGENT — Cloud Run + FastAPI</text>
-  <text x="316" y="140" class="mono">Google ADK / Gemini 3.7 Flash</text>
+  <rect x="492" y="332" width="180" height="86" class="sig"/>
+  <text x="506" y="352" class="lbl">What they reveal</text>
+  <text x="506" y="371" class="sub">points missed in a quiz,</text>
+  <text x="506" y="386" class="sub">cards they forgot</text>
+  <text x="506" y="408" class="mg">quiz_failure · retention</text>
 
-  <rect x="316" y="156" width="398" height="62" class="card"/>
-  <text x="332" y="177" class="lbl">1. ingest_multimodal()</text>
-  <text x="332" y="194" class="sub">資料を横断して読み、資料「間」の対応関係を抽出</text>
-  <text x="332" y="209" class="sub">個々の要約は返さない。語彙の違う対応を見つけることが役割</text>
+  <rect x="682" y="332" width="180" height="86" class="sig"/>
+  <text x="696" y="352" class="lbl">Where they head</text>
+  <text x="696" y="371" class="sub">pace vs deadline, mastery</text>
+  <text x="696" y="386" class="sub">across the whole path</text>
+  <text x="696" y="408" class="mg">direction_review</text>
 
-  <rect x="316" y="230" width="398" height="62" class="card"/>
-  <text x="332" y="251" class="lbl">2. socratic_probe()</text>
-  <text x="332" y="268" class="sub">資料上の根拠 (evidence) を必ず持つ逆質問を最大2件生成</text>
-  <text x="332" y="283" class="sub">「学習目標を教えてください」型の質問は禁止</text>
+  <path class="flowG" d="M 392 420 L 392 448"/>
+  <path class="flowG" d="M 582 420 L 582 448"/>
+  <path class="flowG" d="M 772 420 L 772 448"/>
 
-  <rect x="316" y="304" width="398" height="62" class="card"/>
-  <text x="332" y="325" class="lbl">3. build_initial_curriculum()</text>
-  <text x="332" y="342" class="sub">回答を構造に反映して初期 DAG を生成</text>
-  <text x="332" y="357" class="sub">教科書順をそのまま返すことを禁止</text>
+  <!-- 第2層 論理（核心） -->
+  <rect x="302" y="452" width="560" height="112" class="hero"/>
+  <text x="318" y="476" class="lbl">L2 · Logic — <tspan fill="#4fd394">mutate_graph()</tspan></text>
+  <text x="318" y="496" class="sub">One engine. Three sources of evidence. The learner does not have to ask.</text>
+  <text x="318" y="519" class="mg">NODE_SPLIT · PREREQ_REWIRE · DEMOTE_TO_REFERENCE · PROMOTE_PRIORITY · NO_CHANGE</text>
+  <text x="318" y="539" class="sub">Speech and observed evidence are kept in separate sections, and the trigger is set by the</text>
+  <text x="318" y="555" class="sub">caller — otherwise the history records "the learner said it was hard" when nobody spoke.</text>
 
-  <rect x="316" y="378" width="398" height="88" class="accentbox"/>
-  <text x="332" y="399" class="lbl">4. mutate_graph()  — 本システムの核心</text>
-  <text x="332" y="416" class="sub">発話のシグナルを検知し、グラフ構造そのものを書き換える</text>
-  <text x="332" y="433" class="mono">NODE_SPLIT / PREREQ_REWIRE / DEMOTE_TO_REFERENCE</text>
-  <text x="332" y="448" class="mono">PROMOTE_PRIORITY / NO_CHANGE</text>
-  <text x="332" y="461" class="badge">JSON Schema で構造化出力を強制</text>
+  <!-- 検証 -->
+  <rect x="302" y="574" width="560" height="46" class="card"/>
+  <text x="318" y="595" class="lbl">Validate before writing <tspan class="mono" fill="#7c8b96">app/graph.py</tspan></text>
+  <text x="318" y="612" class="sub">Schema → references → cycles, checked on the merged graph. A failing patch is repaired, never written.</text>
 
-  <rect x="316" y="478" width="398" height="40" class="card"/>
-  <text x="332" y="496" class="lbl">検証: app/graph.py</text>
-  <text x="332" y="511" class="sub">形式検査 → 参照検査 → 合成後の閉路・空グラフ検査（書き込み前）</text>
+  <!-- 第4層 出力 -->
+  <rect x="302" y="630" width="560" height="96" class="card"/>
+  <text x="318" y="651" class="lbl">L4 · Output — the agent picks the medium</text>
+  <text x="318" y="670" class="sub">Not by unit price. A relationship is a diagram; a change over time is a clip.</text>
+  <text x="318" y="686" class="sub">To choose video it must state what a still cannot convey — if it cannot, it does not get video.</text>
+  <text x="318" y="710" class="mono">SVG diagram · illustration · Veo clip · spaced-repetition cards · quiz · audio briefing</text>
 
-  <!-- ================= 状態 ================= -->
-  <rect x="790" y="100" width="350" height="300" class="zonebox"/>
-  <text x="806" y="124" class="zone">STATE — Cloud Firestore</text>
+  <!-- ========================= 状態 ========================= -->
+  <rect x="916" y="100" width="488" height="336" class="zonebox"/>
+  <text x="932" y="124" class="zone">STATE — Cloud Firestore (single source of truth)</text>
 
-  <rect x="806" y="138" width="318" height="34" class="card"/>
-  <text x="820" y="159" class="mono">users/{uid}</text>
+  <rect x="932" y="136" width="456" height="52" class="hero"/>
+  <text x="948" y="157" class="mono" fill="#4fd394">curricula/{cid}/nodes/{nid}</text>
+  <text x="948" y="176" class="sub">The DAG itself. The screen subscribes to exactly this.</text>
 
-  <rect x="806" y="180" width="318" height="34" class="card"/>
-  <text x="820" y="201" class="mono">curricula/{cid}</text>
+  <rect x="932" y="196" width="456" height="46" class="card"/>
+  <text x="948" y="216" class="mono">curricula/{cid}/chunks/{id}</text>
+  <text x="948" y="233" class="sub">1536-dim embeddings, Firestore-native KNN — no idle cluster to pay for</text>
 
-  <rect x="806" y="222" width="318" height="46" class="accentbox"/>
-  <text x="820" y="241" class="mono">curricula/{cid}/nodes/{nid}</text>
-  <text x="820" y="258" class="sub">DAG の実体。UI はここを購読する</text>
+  <rect x="932" y="250" width="222" height="80" class="card"/>
+  <text x="948" y="270" class="mono">state/vocabulary</text>
+  <text x="948" y="287" class="mono">state/slots</text>
+  <text x="948" y="304" class="mono">state/quiz_history</text>
+  <text x="948" y="321" class="mono">state/cards</text>
 
-  <rect x="806" y="276" width="318" height="46" class="card"/>
-  <text x="820" y="295" class="mono">curricula/{cid}/chunks/{id}</text>
-  <text x="820" y="312" class="sub">埋め込み 1536次元・ネイティブ KNN 検索</text>
+  <rect x="1166" y="250" width="222" height="80" class="card"/>
+  <text x="1182" y="270" class="mono">state/media_plan</text>
+  <text x="1182" y="287" class="mono">state/direction</text>
+  <text x="1182" y="304" class="mono">mutations/{id}</text>
+  <text x="1182" y="321" class="sub">audit log of every change</text>
 
-  <rect x="806" y="330" width="318" height="46" class="card"/>
-  <text x="820" y="349" class="mono">curricula/{cid}/mutations/{id}</text>
-  <text x="820" y="366" class="sub">変異の監査ログ</text>
+  <rect x="932" y="338" width="456" height="82" class="warm"/>
+  <text x="948" y="359" class="lbl">ledger/{day} — budget is reserved <tspan fill="#f0b45f">before</tspan> a paid call runs</text>
+  <text x="948" y="378" class="sub">Per learner and overall. A failed generation returns its reservation.</text>
+  <text x="948" y="394" class="sub">Every charge is mirrored to a Google Sheet; alerts fire at 50% and 100%.</text>
+  <text x="948" y="412" class="mono">measured: Veo 6s $0.90 · illustration $0.02 · diagram $0.005</text>
 
-  <!-- ================= UI ================= -->
-  <rect x="790" y="430" width="350" height="180" class="zonebox"/>
-  <text x="806" y="454" class="zone">UI — Interactive Roadmap</text>
+  <!-- ========================= UI ========================= -->
+  <rect x="916" y="450" width="488" height="290" class="zonebox"/>
+  <text x="932" y="474" class="zone">UI — one screen, two panes</text>
 
-  <rect x="806" y="468" width="318" height="56" class="card"/>
-  <text x="820" y="488" class="lbl">DAG 可視化 + チャット</text>
-  <text x="820" y="505" class="sub">依存関係は縦の層、推奨着手順は番号バッジで表現</text>
-  <text x="820" y="519" class="sub">変異時はノードが移動・分割・降格するアニメーション</text>
+  <rect x="932" y="486" width="456" height="72" class="card"/>
+  <text x="948" y="507" class="lbl">Map · Slides · Review</text>
+  <text x="948" y="526" class="sub">The map shows structure and change. Slides carry the diagram and the illustration.</text>
+  <text x="948" y="542" class="sub">Review runs the cards. Japanese / English, switchable at any time.</text>
 
-  <rect x="806" y="532" width="318" height="62" class="accentbox"/>
-  <text x="820" y="552" class="lbl">再描画のトリガーは Firestore の書き込みのみ</text>
-  <text x="820" y="569" class="sub">チャット応答では一切描画しない。したがって</text>
-  <text x="820" y="584" class="sub">画面が動いたこと自体が、状態が変わった証拠になる</text>
+  <rect x="932" y="566" width="456" height="76" class="hero"/>
+  <text x="948" y="587" class="lbl">Redraw is driven by Firestore writes — and nothing else</text>
+  <text x="948" y="606" class="sub">The agent's reply never paints a pixel. So the screen moving</text>
+  <text x="948" y="622" class="sub"><tspan fill="#4fd394">is itself the proof</tspan> that the state actually changed.</text>
 
-  <!-- ================= 拡張 ================= -->
-  <rect x="300" y="556" width="430" height="120" class="zonebox"/>
-  <text x="316" y="580" class="zone">MULTIMODAL EXTENSION</text>
+  <rect x="932" y="650" width="456" height="72" class="card"/>
+  <text x="948" y="671" class="lbl">Grading falls back across three backends</text>
+  <text x="948" y="690" class="mono">local Gemma 4 → Vertex MaaS → Gemini</text>
+  <text x="948" y="708" class="sub">The screen shows which one <tspan fill="#e8ebed">actually</tspan> answered. Not the one we hoped would.</text>
 
-  <rect x="316" y="594" width="192" height="66" class="card"/>
-  <text x="330" y="614" class="lbl">Veo 3.1 Fast</text>
-  <text x="330" y="631" class="sub">抽象概念ノードの解説</text>
-  <text x="330" y="646" class="sub">アニメーションを自動生成</text>
+  <!-- ========================= 矢印 ========================= -->
+  <path class="flow" d="M 248 214 L 296 186"/>
+  <path class="flow" d="M 582 222 L 582 228"/>
 
-  <rect x="522" y="594" width="192" height="66" class="card"/>
-  <text x="536" y="614" class="lbl">コスト・ガード</text>
-  <text x="536" y="631" class="sub">取得と生成を分離・キャッシュ</text>
-  <text x="536" y="646" class="sub">秒数上限・COST ログに累計記録</text>
+  <!-- 検証 → Firestore -->
+  <path class="flowG" d="M 862 596 C 890 596, 896 200, 926 168"/>
+  <text x="898" y="392" class="mg" transform="rotate(-90 898 392)">diff patch</text>
 
-  <!-- ================= 矢印 ================= -->
-  <!-- 入力 → ingest -->
-  <path class="flow" d="M 240 215 L 306 187"/>
+  <!-- Firestore → UI -->
+  <path class="flowG" d="M 1388 162 C 1418 162, 1420 180, 1420 200 L 1420 470 C 1420 490, 1410 496, 1392 500"/>
+  <text x="1414" y="336" class="mg" transform="rotate(-90 1414 336)">on_snapshot → SSE</text>
 
-  <!-- エージェント内の縦の流れ -->
-  <path class="flow" d="M 515 218 L 515 228"/>
-  <path class="flow" d="M 515 292 L 515 302"/>
-  <path class="flow" d="M 515 366 L 515 376"/>
-  <path class="flow" d="M 515 466 L 515 476"/>
-
-  <!-- 検証 → Firestore nodes -->
-  <path class="flowA" d="M 714 498 C 770 498, 770 260, 800 248"/>
-  <text x="726" y="404" class="badge">差分パッチを書き込み</text>
-
-  <!-- Firestore nodes → UI（リアルタイム購読） -->
-  <path class="flowA" d="M 965 268 L 965 464"/>
-  <text x="975" y="368" class="badge">on_snapshot → SSE</text>
-
-  <!-- UI → agent（発話） -->
-  <path class="flow dash" d="M 806 560 C 750 560, 740 430, 718 422"/>
-  <text x="736" y="540" class="mono">発話</text>
-
-  <!-- Veo → UI -->
-  <path class="flow dash" d="M 714 620 C 760 620, 770 560, 800 550"/>
+  <!-- UI → agent -->
+  <path class="flow dash" d="M 928 604 C 900 604, 896 476, 866 462"/>
+  <text x="898" y="648" class="mono" transform="rotate(-90 898 648)">utterance</text>
 
   <!-- retrieval -->
-  <path class="flow dash" d="M 800 300 C 760 300, 745 220, 718 200"/>
-  <text x="724" y="290" class="mono">ベクトル検索</text>
+  <path class="flow dash" d="M 926 218 C 892 218, 884 250, 866 262"/>
+  <text x="874" y="246" class="mono">KNN</text>
 
-  <!-- 脚注 -->
-  <text x="40" y="712" class="note">状態はすべて Firestore 側に寄せ、Cloud Run はステートレスに保つ。エージェントの説明文ではなく、ツール呼び出しが必ず状態変化を伴う設計にしている。</text>
-  <text x="40" y="732" class="note">検索は Vertex AI Vector Search ではなく Firestore ネイティブ・ベクトル検索を採用。エンドポイント常時起動による待機課金を避けるため（差し替え可能なインターフェースにしてある）。</text>
-  <text x="40" y="752" class="note">Gemini は要件「3.5 以上」に対し 3.7 Flash を採用。実機で models.list() を照会したところ gemini-3.5-pro は存在せず、3.5 以上は flash 系のみだった。</text>
-  <text x="40" y="778" class="mono">Google All Things Agentic Hackathon — The Collaborative Partner   |   github.com/studioso-tech/curricushift-ai</text>
+  <!-- ========================= 脚注 ========================= -->
+  <text x="40" y="778" class="note">Cloud Run stays stateless; every fact lives in Firestore. Vertex AI Vector Search was rejected on cost — an idle endpoint bills whether or not anyone is learning.</text>
+  <text x="40" y="800" class="note">Gemini 3.7 Flash was chosen after querying models.list() on the live project: gemini-3.5-pro does not exist, and 3.5+ is flash-only. Rate limits (429) are retried with backoff.</text>
+  <text x="40" y="822" class="note">Saying "this is too hard" requires knowing that it is. Most learners do not know yet — their answers know first. That is why evidence, not only speech, drives the graph.</text>
+  <text x="40" y="862" class="mono">Google All Things Agentic Hackathon — The Collaborative Partner    |    github.com/studioso-tech/curricushift-ai    |    curricushift-ey72bv777a-uc.a.run.app</text>
 </svg>

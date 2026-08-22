@@ -364,6 +364,15 @@ function setBusy(busy) {
   // hold: 0 で自動では戻さない。待ちが終わったときに戻す。
   if (busy) setMood('think', { hold: 0 });
   else if (tutor && tutor.src.includes('/mascot/think.png')) restMood();
+
+  // カリキュラムがまだ無い間、先生役は隠れていて開始画面の絵が出ている。
+  // **取り込みの80秒はそこ**なので、こちらも合わせないと一番長い待ち時間が
+  // 静止画のままになる（収録で実際にそうなっていた）。
+  const opening = stageEmpty && stageEmpty.querySelector('.mascot');
+  if (opening) {
+    opening.src = busy ? '/mascot/think.png' : '/mascot.png?v=1';
+    opening.classList.toggle('mood-in', busy);
+  }
 }
 
 /* 会話の入口は「何を学びたいか」から。
@@ -737,11 +746,50 @@ function hideBridges() {
   if (bridgeBox) { bridgeBox.classList.add('hidden'); bridgeBox.innerHTML = ''; }
 }
 
-/** 引用が長いと橋に見えない。語として読める長さで切る。 */
+/** 引用を、橋の片側として読める一句に整える。
+ *
+ * 引用は原文そのままなので、そのまま出すと読めない。実測ではこうなった。
+ *
+ *   学習者のメモは箇条書き
+ *     "judge doneness by how it pushes back / soft -> rare / springy -> medium"
+ *     改行が潰れて1本に繋がり、"…pushes back soft -> …" で切れる
+ *
+ *   教科書側は節の見出しで、2つ並ぶこともある
+ *     "3.1 Lecithin as a surfactant / 3.3 Mechanisms of emulsion breakdown…"
+ *     節番号が頭に付くので、用語ではなく目次に見える
+ *
+ * **最初の1行が対応そのもの**なので、そこだけ取る。節番号は落とす。
+ * 長い場合は語の切れ目で切る。単語の途中で切ると別の語に見える。
+ */
 function trim(text, max = 46) {
-  const v = (text || '').trim();
-  return v.length > max ? v.slice(0, max - 1) + '…' : v;
+  // 改行は届く前に空白へ潰れている（実測）。行で切るだけでは足りないので、
+  // **区切りの形**で切る。箇条書きの矢印と、2つ目の節番号がそれ。
+  let v = (text || '').replace(/\s+/g, ' ').trim();
+
+  // 先頭の節番号（1. / 2.2 / 3.10.1）を落とす。用語だけを見せたい。
+  v = v.replace(/^\d+(?:\.\d+)*\.?\s+/, '');
+
+  // 2つ目の節番号から先は別の項目。片側に2つ並ぶと、どちらの対応か分からない。
+  //   'Lecithin as a surfactant 3.3 Mechanisms of emulsion…'
+  //    → 'Lecithin as a surfactant'
+  const nextSection = v.search(/\s\d+\.\d+(?:\.\d+)*\s/);
+  if (nextSection > 8) v = v.slice(0, nextSection);
+
+  // 箇条書きの1項目目まで。学習者のメモは対応表になっていることが多い。
+  //   'judge doneness by how it pushes back soft -> rare springy -> medium'
+  //    → 'judge doneness by how it pushes back soft'
+  const arrow = v.search(/\s(?:->|→|=>)\s/);
+  if (arrow > 8) v = v.slice(0, arrow);
+
+  v = v.replace(/\s*(?:->|→|[,、:：;])\s*$/, '').trim();
+  if (v.length <= max) return v;
+
+  // 語の切れ目で切る。単語の途中で切ると別の語に見える。
+  const cut = v.slice(0, max);
+  const at = cut.lastIndexOf(' ');
+  return (at > max * 0.6 ? cut.slice(0, at) : cut).replace(/\s*[-–—]$/, '') + '…';
 }
+
 
 /* --------------------------------------------- 変化のスポットライト（B案）
  *

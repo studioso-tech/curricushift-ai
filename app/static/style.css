@@ -981,3 +981,8 @@ body {
 }
 /* 文が犬の下へ回り込まないよう、その分だけ空けておく */
 .quiz-result { padding-right: clamp(58px, 8vh, 88px); }
+
+/* 開始画面の絵も、待っている間は考える姿勢に差し替える。
+   取り込みの80秒はここが映っているので、合わせないと一番長い待ち時間が
+   静止画のままになる。 */
+.stage-empty .mascot.mood-in { animation: moodPop .42s cubic-bezier(.34,1.56,.64,1); }

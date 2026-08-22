@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from contextlib import asynccontextmanager, contextmanager
 import shutil
 import tempfile
@@ -55,6 +56,8 @@ from app.schemas import (  # noqa: E402
 )
 from app.tools.mutate import mutate_graph  # noqa: E402
 from app.tools.slots import analyze_slots  # noqa: E402
+
+logger = logging.getLogger("curricushift.main")
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -622,6 +625,11 @@ def post_grade(curriculum_id: str, node_id: str, body: GradeRequest) -> dict:
         missing=result.missing,
         lang=lang,
     )
+    if adaptation is None:
+        # つまずきが無くても、節目なら進路を見る。
+        # 手当てだけでは「どこへ向かっているか」を誰も見ないままになる。
+        adaptation = _maybe_review_direction(curriculum_id, lang)
+
     if adaptation is not None:
         # グラフの再描画は SSE 側が Firestore の書き込みを見て行う。
         # ここで返すのは、なぜ変わったかを学習者へ伝えるための文言だけ。
@@ -778,6 +786,10 @@ def post_review(curriculum_id: str, body: ReviewRequest) -> dict:
         "interval_days": round(card.interval_days, 3),
         "due_at": card.due_at,
     }
+    if adaptation is None:
+        # 忘れていなくても、節目なら進路を見る。
+        adaptation = _maybe_review_direction(curriculum_id, i18n.normalize(body.lang))
+
     if adaptation is not None:
         out["adaptation"] = {
             "mutated": True,
@@ -785,6 +797,57 @@ def post_review(curriculum_id: str, body: ReviewRequest) -> dict:
             "mutation_type": adaptation.patch.mutation_type.value,
             "trigger": adaptation.patch.trigger.value,
             "node_id": card.node_id,
+        }
+    return out
+
+
+def _maybe_review_direction(curriculum_id: str, lang: str):
+    """節目なら進路を見直す。動く理由が無ければ何も起きない。
+
+    採点やカードの評価のたびに呼ぶが、実際に動くのは根拠が溜まったときだけ。
+    毎回動かすと学習者の足元でカリキュラムが揺れ続ける。
+    """
+    from app.tools import direction
+
+    try:
+        return direction.review(curriculum_id, lang=lang)
+    except Exception as exc:
+        logger.warning("進路の見直しに失敗: %s", exc)
+        return None
+
+
+@app.post("/api/curricula/{curriculum_id}/direction")
+def post_direction(request: Request, curriculum_id: str, lang: str = i18n.DEFAULT) -> dict:
+    """進路の見直しを明示的に求める。
+
+    普段は採点やカードの評価のあとに、節目でだけ自動で走る。
+    ここは「いま見てほしい」と頼むための入口。
+    """
+    from app.tools import direction
+
+    snap = direction.gather(curriculum_id)
+    with spend(request, "mutate", curriculum_id=curriculum_id):
+        result = direction.review(curriculum_id, lang=i18n.normalize(lang), force=True)
+
+    out = {
+        "snapshot": {
+            "total_steps": snap.total_steps,
+            "done_steps": snap.done_steps,
+            "remaining_minutes": snap.remaining_minutes,
+            "clean_steps": snap.clean_steps,
+            "struggled_steps": snap.struggled_steps,
+            "lapsed_cards": snap.lapsed_cards,
+            "events": snap.events,
+            "days_left": snap.days_left,
+            "weekly_minutes": snap.weekly_minutes,
+        },
+    }
+    if result is not None:
+        out["adaptation"] = {
+            "mutated": True,
+            "message": result.message,
+            "mutation_type": result.patch.mutation_type.value,
+            "trigger": result.patch.trigger.value,
         }
     return out
 

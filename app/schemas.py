@@ -106,6 +106,11 @@ class MutationTrigger(str, Enum):
     QUIZ_FAILURE = "quiz_failure_signal"            # 同じノードで要点を落とし続けている
     RETENTION_DECAY = "retention_decay_signal"      # 一度身についた内容を忘れている
 
+    # 個々のつまずきではなく、溜まったもの全体を見た判断。
+    # ここまでの理解・定着・進み具合・期日を俯瞰し、
+    # 「この道のままで目的に届くか」を問い直したときに立つ。
+    DIRECTION_REVIEW = "direction_review"           # 節目の進路見直し
+
     # 変更が不要だった場合。これを用意しないと、NO_CHANGE のときにモデルが
     # 実在しないトリガー（例:「ペース変更要求」）を選んで履歴に嘘が残る。
     NONE = "none"

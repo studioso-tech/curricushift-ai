@@ -778,10 +778,11 @@ function trim(text, max = 46) {
   // 箇条書きの1項目目まで。学習者のメモは対応表になっていることが多い。
   //   'judge doneness by how it pushes back soft -> rare springy -> medium'
   //    → 'judge doneness by how it pushes back soft'
-  const arrow = v.search(/\s(?:->|→|=>)\s/);
+  // 区切りは矢印だけではない。実データでは ' / ' で節を並べていた。
+  const arrow = v.search(/\s(?:->|→|=>|\/|\|)\s/);
   if (arrow > 8) v = v.slice(0, arrow);
 
-  v = v.replace(/\s*(?:->|→|[,、:：;])\s*$/, '').trim();
+  v = v.replace(/\s*(?:->|→|=>|[,、:：;\/|・])\s*$/, '').trim();
   if (v.length <= max) return v;
 
   // 語の切れ目で切る。単語の途中で切ると別の語に見える。

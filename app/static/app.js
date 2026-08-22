@@ -160,6 +160,7 @@ const connBadge = document.getElementById('conn');
 const dropVeil = document.getElementById('dropveil');
 const stagedBox = document.getElementById('staged');
 const diffBox = document.getElementById('diff');
+const bridgeBox = document.getElementById('bridge');
 
 /** 送信ボタンを押すまで待機している添付ファイル。 */
 let staged = [];
@@ -472,6 +473,11 @@ function presentFindings(data) {
   });
   addFindings(col, gaps);
 
+  // 会話欄は狭い。ここに 12px で並べても「読めるが、効かない」。
+  // 同じものを大きな面で見せる。地図ができるまでの空白が埋まるだけでなく、
+  // **自分の言葉が通じた**という、この仕組みで一番効く瞬間がここにある。
+  showBridges(gaps);
+
   if (data.learner_signals && data.learner_signals.length) {
     const p = document.createElement('p');
     p.className = 'signals';
@@ -640,6 +646,89 @@ async function sendUtterance(text) {
   }
 }
 
+/* ------------------------------------------------- 語彙の橋（大きな面）
+ *
+ * 資料を読み終えた直後の数十秒、左は「まだ地図がない」だけの面だった。
+ * その間に取り込みが走るので、実測で 50〜90 秒。ずっと空である。
+ *
+ * そこに、読み取った対応関係を出す。
+ *
+ *     あなたの言葉        教科書の言葉
+ *     「押し返し」   ⇄   ミオシンの収縮
+ *
+ * これは埋め草ではない。**資料を分類せずに渡しただけで、自分の言い方と
+ * 専門用語が結びついた**ことの証拠であり、この仕組みの核心そのもの。
+ * 対応が見つからなければ何も出さない。無いものを演出しない。
+ */
+
+function showBridges(gaps) {
+  if (!bridgeBox) return;
+  if (!gaps || !gaps.length) { hideBridges(); return; }
+
+  bridgeBox.innerHTML = '';
+
+  const head = document.createElement('div');
+  head.className = 'bridge-head';
+  head.textContent = t('bridge.head');
+  bridgeBox.appendChild(head);
+
+  const sub = document.createElement('p');
+  sub.className = 'bridge-sub';
+  sub.textContent = t('bridge.sub');
+  bridgeBox.appendChild(sub);
+
+  const cols = document.createElement('div');
+  cols.className = 'bridge-cols';
+  const l = document.createElement('span'); l.textContent = t('bridge.yours');
+  const r = document.createElement('span'); r.textContent = t('bridge.book');
+  cols.append(l, r);
+  bridgeBox.appendChild(cols);
+
+  const list = document.createElement('ul');
+  list.className = 'bridge-list';
+  // 4件で止める。全部出すと一覧になり、1件ずつの重みが消える。
+  gaps.slice(0, 4).forEach((g, i) => {
+    const li = document.createElement('li');
+    li.style.animationDelay = `${i * 0.5}s`;   // 順に橋が架かる
+
+    const a = document.createElement('span');
+    a.className = 'b-left';
+    a.textContent = trim(g.left && g.left.quote);
+
+    const arrow = document.createElement('span');
+    arrow.className = 'b-arrow';
+    arrow.textContent = '⇄';
+
+    const b = document.createElement('span');
+    b.className = 'b-right';
+    b.textContent = trim(g.right && g.right.quote);
+
+    li.append(a, arrow, b);
+    list.appendChild(li);
+  });
+  bridgeBox.appendChild(list);
+
+  if (gaps.length > 4) {
+    const more = document.createElement('p');
+    more.className = 'bridge-more';
+    more.textContent = t('diff.more', { n: gaps.length - 4 });
+    bridgeBox.appendChild(more);
+  }
+
+  stageEmpty.classList.add('hidden');
+  bridgeBox.classList.remove('hidden');
+}
+
+function hideBridges() {
+  if (bridgeBox) { bridgeBox.classList.add('hidden'); bridgeBox.innerHTML = ''; }
+}
+
+/** 引用が長いと橋に見えない。語として読める長さで切る。 */
+function trim(text, max = 46) {
+  const v = (text || '').trim();
+  return v.length > max ? v.slice(0, max - 1) + '…' : v;
+}
+
 /* --------------------------------------------- 変化のスポットライト（B案）
  *
  * 通常は A の配置（左に地図・右に会話）のまま。
@@ -659,18 +748,36 @@ function startSpotlight(data) {
     type: data.mutation_type,
     label: mutationLabel(data.mutation_type),
     message: data.message,
+    trigger: data.trigger || '',
     before: data.node_count_before,
     after: data.node_count_after,
     changed: new Set(data.changed_node_ids || []),
   };
+  // 見せ場の間だけ先生役を引っ込める。視線を1点に集めるため。
+  tutor.classList.add('is-muted');
   applySpotlight();
   clearTimeout(spotlightTimer);
-  spotlightTimer = setTimeout(endSpotlight, 7000);
+
+  // 自分で言って変わった場合は、何が起きたか予期できている。
+  // 答案や忘却から変わった場合は**予期していない**ので、読む時間が要る。
+  const surprising = spotlight.trigger &&
+    !spotlight.trigger.startsWith('user_') && spotlight.trigger !== 'none';
+  spotlightTimer = setTimeout(endSpotlight, surprising ? 11000 : 7000);
+}
+
+/** 変わったノードを画面内へ寄せる。地図の外で光っていても気づけない。 */
+function scrollToChange() {
+  const first = svg.querySelector('.node.spot');
+  if (!first || !first.scrollIntoView) return;
+  try {
+    first.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+  } catch (_) { /* 対応していない環境では何もしない */ }
 }
 
 function endSpotlight() {
   spotlight = null;
   clearTimeout(spotlightTimer);
+  tutor.classList.remove('is-muted');
   diffBox.classList.add('hidden');
   diffBox.innerHTML = '';
   svg.querySelectorAll('.node').forEach(g => g.classList.remove('dim', 'spot'));
@@ -695,6 +802,17 @@ function applySpotlight() {
   kicker.className = 'diff-kicker';
   kicker.textContent = t('diff.kicker');
   diffBox.appendChild(kicker);
+
+  // **何を根拠に変えたのか**を必ず名指しする。
+  // ここが無いと「勝手に変わった」に見え、変化が不信に変わる。
+  // 学習者が言っていないのに変わった場合ほど、根拠の提示が要る。
+  const src = triggerSource(spotlight.trigger);
+  if (src) {
+    const cause = document.createElement('div');
+    cause.className = 'diff-cause' + (src.evidence ? ' evidence' : '');
+    cause.textContent = src.text;
+    diffBox.appendChild(cause);
+  }
 
   const h = document.createElement('div');
   h.className = 'diff-title';
@@ -741,6 +859,16 @@ function applySpotlight() {
   diffBox.appendChild(close);
 
   diffBox.classList.remove('hidden');
+  scrollToChange();
+}
+
+/** 変異の根拠を、学習者の言葉で言い直す。 */
+function triggerSource(trigger) {
+  if (!trigger || trigger === 'none') return null;
+  const s = t(`trig.${trigger}`);
+  if (s === `trig.${trigger}`) return null;
+  // 学習者が言っていない根拠（答案・忘却・節目）は色を変えて際立たせる。
+  return { text: s, evidence: !trigger.startsWith('user_') };
 }
 
 function mutationLabel(type) {
@@ -1076,7 +1204,9 @@ function render(view) {
   document.getElementById('count-min').textContent =
     mainNodes.reduce((s, n) => s + (n.minutes || 0), 0);
 
-  setEmptyVisible(!hasNodes);
+  // 地図ができたら橋は役目を終える。並べて残すと、主役が二つになる。
+  if (hasNodes) hideBridges();
+  setEmptyVisible(!hasNodes && bridgeBox.classList.contains('hidden'));
   // 先生役は、学習が始まっていれば地図・スライド・復習のどれでも右下に立つ。
   // カリキュラムが無い間はオープニングの全身が出ているので、そちらに任せる。
   tutor.classList.toggle('hidden', !hasNodes);
@@ -1262,8 +1392,21 @@ window.addEventListener('resize', () => {
    =================================================================== */
 
 function closeOverlays() {
+  const had = document.querySelectorAll('.overlay').length > 0;
   document.querySelectorAll('.overlay').forEach(o => o.remove());
+  // 採点の裏で構造が変わっていた場合、その見せ場は地図の上で起きる。
+  // 覆いが載っている間に流すと、誰も見ないまま消える（収録で発覚）。
+  // 覆いが取れてから出す。
+  if (had && pendingSpotlight) {
+    const data = pendingSpotlight;
+    pendingSpotlight = null;
+    // 覆いが消えるのを1フレーム待ってから。同フレームだと地図が測れない。
+    requestAnimationFrame(() => startSpotlight(data));
+  }
 }
+
+/** 覆いの裏で起きた変異。取れた瞬間に見せる。 */
+let pendingSpotlight = null;
 
 function overlay(build) {
   closeOverlays();
@@ -1571,14 +1714,23 @@ function renderGrade(box, r) {
 
     box.appendChild(ad);
 
-    // 変化は地図でしか見えない。スライドを見ていたら地図へ戻す。
-    setStageMode('map');
-
     // 会話の履歴にも残す。あとから経緯を追えるようにするため。
     addMsg('agent', {
       text: `${t('quiz.adapted')}
 ${r.adaptation.message || ''}`,
     });
+
+    // 答案からの変異こそ、この仕組みの核心である。
+    // 以前はここが setStageMode('map') だけで、地図は静かに描き替わるだけだった。
+    // 学習者は「自分の答案が経路を変えた」ことに気づけない。会話側に一文
+    // 出るだけでは、変わったのがどのステップなのかも分からない。
+    //
+    // 言って変えたときと同じ見せ場を、ここでも出す。
+    // むしろ**言っていないのに変わった**こちらの方が、説明を要する。
+    //
+    // ただし今は採点結果の覆いが載っている。採点を読んでいる最中に
+    // 地図へ引き剥がすのは乱暴なので、覆いが取れてから出す。
+    pendingSpotlight = r.adaptation;
   }
 }
 
@@ -2182,7 +2334,8 @@ cardsBox.addEventListener('click', async (e) => {
 ${r.adaptation.message || ''}`,
       });
       await refreshDueBadge();
-      setStageMode('map');
+      // 忘れたことは自覚しにくい。だからこそ、戻したステップを名指しで見せる。
+      startSpotlight(r.adaptation);
       return;
     }
   } catch (err) {

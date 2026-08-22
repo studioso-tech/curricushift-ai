@@ -122,6 +122,12 @@
         <p class="big" data-i18n="stage.emptyBig">右の会話から始めてください</p>
         <p class="dim" data-i18n="stage.emptyDim">手元の資料を渡すと、ここに学習の地図ができます。</p>
       </div>
+      <!-- 資料を読み終えた直後だけ。地図ができるまでの間、
+           **あなたの言葉と教科書の言葉が同じものを指していた**箇所を
+           大きな面で見せる。ここが空のままだと、取り込みの1分間は
+           待つだけの時間になり、システムが何をしたのかも伝わらない。 -->
+      <div id="bridge" class="bridge hidden"></div>
+
       <!-- 変異が起きた瞬間だけ、何がどう変わったかを地図の上で語る -->
       <div id="diff" class="diff hidden"></div>
     </div>

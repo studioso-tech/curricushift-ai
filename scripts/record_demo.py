@@ -461,9 +461,13 @@ def cut_05(page: Page) -> None:
         fail("カット5: 変異が起きなかった。答案が良すぎたか、既にこのステップは"
              "対応済み（同じステップは二度は分割されない）。別のステップで撮り直すこと")
 
-    page.wait_for_timeout(4000)
+    # 採点結果を読む間。
+    page.wait_for_timeout(4500)
+    # 覆いを取ると、その裏で起きていた変異が地図の上で光る。
     close_overlay(page)
-    page.wait_for_timeout(6000)
+    # 見せ場は 11 秒。途中で切ると、何が変わったのか読めないまま終わる。
+    page.wait_for_selector("#diff:not(.hidden)", timeout=15_000)
+    page.wait_for_timeout(12_000)
 
 
 def cut_06(page: Page) -> None:
@@ -503,7 +507,9 @@ def cut_06(page: Page) -> None:
         fail("カット6: 再浮上が起きなかった。2枚が別ステップのカードだった可能性がある。"
              "復習画面の見出し（ステップ名）が同じか確認すること")
 
-    page.wait_for_timeout(6000)
+    # 忘れたカードから経路が変わる瞬間。ここも地図の上で光る。
+    page.wait_for_selector("#diff:not(.hidden)", timeout=15_000)
+    page.wait_for_timeout(12_000)
 
 
 def cut_07(page: Page) -> None:

@@ -638,7 +638,9 @@ def post_grade(curriculum_id: str, node_id: str, body: GradeRequest) -> dict:
             "message": adaptation.message,
             "mutation_type": adaptation.patch.mutation_type.value,
             "trigger": adaptation.patch.trigger.value,
+            "node_count_before": adaptation.node_count_before,
             "node_count_after": adaptation.node_count_after,
+            "changed_node_ids": adaptation.changed_node_ids,
         }
     return payload
 
@@ -797,6 +799,9 @@ def post_review(curriculum_id: str, body: ReviewRequest) -> dict:
             "mutation_type": adaptation.patch.mutation_type.value,
             "trigger": adaptation.patch.trigger.value,
             "node_id": card.node_id,
+            "node_count_before": adaptation.node_count_before,
+            "node_count_after": adaptation.node_count_after,
+            "changed_node_ids": adaptation.changed_node_ids,
         }
     return out
 
@@ -848,6 +853,9 @@ def post_direction(request: Request, curriculum_id: str, lang: str = i18n.DEFAUL
             "message": result.message,
             "mutation_type": result.patch.mutation_type.value,
             "trigger": result.patch.trigger.value,
+            "node_count_before": result.node_count_before,
+            "node_count_after": result.node_count_after,
+            "changed_node_ids": result.changed_node_ids,
         }
     return out
 

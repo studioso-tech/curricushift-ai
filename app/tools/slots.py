@@ -68,7 +68,7 @@ def _client() -> genai.Client:
 
 
 def analyze_slots(
-    ingest_result: IngestResult,
+    ingest_result: IngestResult | None,
     qa_pairs: list[QAPair],
     lang: str = i18n.DEFAULT,
 ) -> LearningSlots:
@@ -76,14 +76,25 @@ def analyze_slots(
 
     返り値をそのまま採用してはいけない。必ず既存のスロットと
     LearningSlots.merge で統合すること（ラチェット）。
+
+    Args:
+        ingest_result: 資料の分析結果。**None を許す。**
+            資料を渡す前のヒヤリング段階では、会話だけが手がかりになる。
     """
     qa_text = (
         "\n\n".join(f"Q: {p.question}\nA: {p.answer}" for p in qa_pairs)
         if qa_pairs
         else "（まだ回答はありません）"
     )
+    # 資料が無いときは「無い」と明示する。空の JSON を渡すと、
+    # モデルは読めなかったのか中身が空だったのかを区別できない。
+    analysis = (
+        ingest_result.model_dump_json(indent=2, exclude_none=True)
+        if ingest_result is not None
+        else "（資料はまだ渡されていません。会話だけが手がかりです）"
+    )
     prompt = PROMPT % {
-        "analysis": ingest_result.model_dump_json(indent=2, exclude_none=True),
+        "analysis": analysis,
         "qa": qa_text,
     } + i18n.output_directive(lang)
 

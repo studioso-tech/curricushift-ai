@@ -500,15 +500,28 @@ def build(curriculum_id: str, body: BuildRequest) -> dict:
 
     snap = _ingest_state_ref(curriculum_id).get()
     data = snap.to_dict() if snap.exists else None
-    if not data or "result" not in data:
-        raise HTTPException(
-            status_code=400,
-            detail="先に資料を取り込んでください（/ingest）",
-        )
+
+    # 資料が無くても組む。
+    #
+    # 以前はここで 400 を返していたため、手元に資料が無い学習者は
+    # 会話が詰んで一歩も進めなかった（実地テストで判明）。
+    # 資料が無ければ第3層（語彙の橋）は作れないが、
+    # ヒヤリングで聞き取った目的・出口・前提水準だけでも道は引ける。
+    # ズレは走りながら答案が直す。それがこのシステムの主機能でもある。
+    ingest_result = (
+        IngestResult(**data["result"]) if data and "result" in data else None
+    )
 
     lang = i18n.normalize(body.lang)
-    ingest_result = IngestResult(**data["result"])
     qa = [QAPair(question=a.get("question", ""), answer=a.get("answer", "")) for a in body.answers]
+
+    # 目的すら分からない状態では、題材が決まらず DAG が一本も引けない。
+    # 資料の有無に関わらず、これだけは要る。
+    if ingest_result is None and not knowledge.load_slots(curriculum_id).goal:
+        raise HTTPException(
+            status_code=400,
+            detail="何を学びたいかを先に教えてください",
+        )
 
     # 回答を受けてスロットを取り直す。ラチェットで統合するので、
     # 分類器が再解釈して空を返しても、一度埋まった項目は消えない。

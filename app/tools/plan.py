@@ -38,7 +38,7 @@ MAX_REPAIR_ATTEMPTS = 1
 
 PROMPT = """\
 あなたは学習カリキュラム設計の専門家です。
-学習者の資料の分析結果と、逆質問への回答が揃いました。これをもとに
+%(intro)s これをもとに
 学習カリキュラムを **DAG（有向非巡回グラフ）** として設計してください。
 
 ## 最重要の制約
@@ -64,8 +64,7 @@ ordering_rationale には、学習者の回答のどの部分を根拠にこの�
   という関係は成立しません。
 - 存在しない node_id を prerequisite_ids に書かないでください。
 - node_id は英数字とアンダースコアのみ、内容が分かる短い名前にしてください。
-- 資料の分析で見つかった「学習者が説明できない」と書いている箇所には、
-  それに答えるノードを必ず用意してください。
+%(materials_rule)s
 
 ## ノードの種別
 
@@ -76,14 +75,38 @@ ordering_rationale には、学習者の回答のどの部分を根拠にこの�
 - application: 学んだ内容を学習者自身の実務に照らす点検
 - quiz       : 理解度確認
 
-## 資料の分析結果
-
-%(analysis)s
-
+%(analysis_block)s
 ## 逆質問と学習者の回答
 
 %(qa)s
 """
+
+# 資料がある場合の文言。ここを空にすると、モデルは資料を読んだつもりで書き始める。
+WITH_MATERIALS_INTRO = (
+    "学習者の資料の分析結果と、逆質問への回答が揃いました。"
+)
+WITH_MATERIALS_RULE = (
+    "- 資料の分析で見つかった「学習者が説明できない」と書いている箇所には、\n"
+    "  それに答えるノードを必ず用意してください。"
+)
+
+# 資料が無い場合の文言。
+#
+# **空の分析結果を渡してはいけない。** VocabularyBook.prompt_block と同じ理屈で、
+# 中身が無いのに見出しだけ出すと、モデルは存在しない資料の中身を捏造しはじめる。
+# 見出しごと落とし、「資料は無い」と明示して、申告された前提から組ませる。
+NO_MATERIALS_INTRO = (
+    "学習者はまだ手元の資料を渡していません。ヒヤリングで聞き取った内容だけが"
+    "手がかりです。"
+)
+NO_MATERIALS_RULE = """\
+- **資料が無いので、資料を読んだ前提で書かないでください。**
+  「あなたのノートによると」「資料にあった通り」のような、存在しない資料への
+  参照を作ってはいけません。
+- 前提知識の水準は**学習者の自己申告**です。正確とは限りません。
+  申告を足がかりに組みますが、**細かく刻みすぎないでください。**
+  実際の水準は、この後の理解度チェックで判明します。
+- 一般的に通用する用語で書いてください。学習者自身の言い回しはまだ分かりません。"""
 
 REPAIR_SUFFIX = """\
 
@@ -123,7 +146,7 @@ def _generate(prompt: str) -> InitialCurriculumPlan:
 
 
 def build_initial_curriculum(
-    ingest_result: IngestResult,
+    ingest_result: IngestResult | None,
     qa_pairs: list[QAPair],
     lang: str = i18n.DEFAULT,
     vocabulary: VocabularyBook | None = None,
@@ -134,13 +157,35 @@ def build_initial_curriculum(
     生成物は app.graph の検証を通す。不整合があれば修正指示を付けて再生成する。
 
     Args:
+        ingest_result: 資料の分析結果。**None を許す。**
+            手元に資料が無い学習者でも学習を始められるようにするため。
+            その場合はヒヤリングで聞き取ったスロットだけで組む。
+            第3層（語彙の橋）は資料が無いと作れないので機能しないが、
+            「何も始められない」よりは良い。資料は後から追加できる。
         lang: 出力言語（ja / en）。ノード名や順序の根拠がこの言語で生成される。
 
     Raises:
         ValueError: 再生成しても不整合が解消しない場合。
     """
-    analysis = ingest_result.model_dump_json(indent=2, exclude_none=True)
     qa_text = "\n\n".join(f"Q: {p.question}\nA: {p.answer}" for p in qa_pairs)
+
+    # 資料の有無で前置きと制約を差し替える。
+    #
+    # 空の分析結果を渡して見出しだけ残すやり方は取らない。
+    # VocabularyBook.prompt_block と同じ理屈で、中身が無いのに見出しがあると
+    # モデルは存在しない資料の中身を捏造しはじめる。見出しごと落とす。
+    if ingest_result is not None:
+        intro = WITH_MATERIALS_INTRO
+        materials_rule = WITH_MATERIALS_RULE
+        analysis_block = (
+            "## 資料の分析結果\n\n"
+            + ingest_result.model_dump_json(indent=2, exclude_none=True)
+            + "\n\n"
+        )
+    else:
+        intro = NO_MATERIALS_INTRO
+        materials_rule = NO_MATERIALS_RULE
+        analysis_block = ""
 
     # 第3層（知識層）からの供給。学習者自身の語彙と、分かっている前提。
     knowledge = ""
@@ -150,7 +195,12 @@ def build_initial_curriculum(
         knowledge += vocabulary.prompt_block()
 
     prompt = (
-        PROMPT % {"analysis": analysis, "qa": qa_text}
+        PROMPT % {
+            "intro": intro,
+            "materials_rule": materials_rule,
+            "analysis_block": analysis_block,
+            "qa": qa_text,
+        }
         + knowledge
         + i18n.output_directive(lang)
     )

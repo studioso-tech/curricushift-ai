@@ -40,6 +40,9 @@ logger = logging.getLogger("curricushift.media_store")
 BUCKET = f"{settings.project_id}-media"
 PREFIX = "generated"
 
+# 学習者からの直接アップロード置き場。生成物とは別の場所に分ける。
+UPLOAD_PREFIX = "uploads"
+
 
 @lru_cache(maxsize=1)
 def _bucket():
@@ -120,4 +123,34 @@ def keep(key: str, path: Path, content_type: str = "") -> None:
     store(key, path, content_type)
 
 
-__all__ = ["ensure_local", "keep", "fetch", "store", "BUCKET"]
+def create_upload_session(blob_name: str, content_type: str, origin: str | None = None) -> str | None:
+    """学習者の資料を、Cloud Run を経由せず直接 GCS へ送るための一回限りの許可証を作る。
+
+    署名URL（IAM の signBlob 権限が要る）ではなく resumable upload session を使う。
+    バケットへの書き込み権限（media_store が既に持っている）だけで足り、
+    ブラウザ側は返ってきた URL へ直接 PUT するだけで、途中経路が途切れても
+    そこから再開できる。
+
+    origin を渡すのは必須に近い。セッション作成時にブラウザの Origin を
+    渡しておかないと、その後ブラウザから直接 PUT する際のプリフライト
+    （OPTIONS）に GCS が CORS ヘッダを付けず、バケット側で CORS を
+    設定していても弾かれる（実機で確認済み）。
+
+    Returns:
+        session_uri。バケットが使えなければ None。
+    """
+    bucket = _bucket()
+    if bucket is None:
+        return None
+    try:
+        blob = bucket.blob(f"{UPLOAD_PREFIX}/{blob_name}")
+        return blob.create_resumable_upload_session(content_type=content_type, origin=origin)
+    except Exception as exc:
+        logger.warning("アップロードセッションを作れません: %s", exc)
+        return None
+
+
+__all__ = [
+    "ensure_local", "keep", "fetch", "store", "create_upload_session",
+    "BUCKET", "UPLOAD_PREFIX",
+]

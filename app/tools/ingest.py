@@ -146,6 +146,10 @@ def read_text_any(path: Path) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+def _is_gcs_uri(source: str) -> bool:
+    return source.startswith("gs://")
+
+
 def _build_parts(paths: list[Path]) -> list[types.Part]:
     """資料をモデルへ渡す Part 列に変換する。
 
@@ -166,9 +170,26 @@ def _build_parts(paths: list[Path]) -> list[types.Part]:
         if len(data) > _INLINE_LIMIT_BYTES:
             raise ValueError(
                 f"{path.name} が大きすぎます（{len(data)} bytes）。"
-                "GCS 経由の取り込みは Phase 7 で対応します。"
+                "ブラウザから直接 GCS へアップロードしてください。"
             )
         parts.append(types.Part.from_bytes(data=data, mime_type=_mime_type(path)))
+    return parts
+
+
+def _build_gcs_parts(uris: list[str]) -> list[types.Part]:
+    """ブラウザから GCS へ直送済みの資料を、そのまま Gemini に渡す。
+
+    ここでダウンロードして _build_parts に回すと、直送した意味が消える
+    （Cloud Run を経由しない、を破ってしまう）。URI のまま渡し、
+    Gemini（Vertex AI 経由）に直接読ませる。
+    """
+    parts: list[types.Part] = []
+    for uri in uris:
+        name = Path(uri.rsplit("/", 1)[-1])
+        kind = _detect_kind(name)
+        label = f"\n--- 資料: {name.name} (種別: {kind.value}) ---"
+        parts.append(types.Part.from_text(text=label))
+        parts.append(types.Part.from_uri(file_uri=uri, mime_type=_mime_type(name)))
     return parts
 
 
@@ -195,6 +216,8 @@ def ingest_multimodal(
 
     Args:
         source_paths: PDF・画像・音声・テキストのパス一覧。種別は拡張子から判定する。
+            "gs://" で始まる要素は、ブラウザから直送済みの資料として
+            ダウンロードせずそのまま Gemini に渡す。
         lang: 出力言語（ja / en）。資料自体は元の言語のまま読む。
         topic: 学習者が最初に述べた学習テーマ。分かっていれば拾う対応関係を絞れる。
 
@@ -202,7 +225,8 @@ def ingest_multimodal(
         IngestResult。クラスタ・資料間の対応関係・欠落・学習者シグナルを含む。
         個々の資料の要約は意図的に含めない。
     """
-    paths = [Path(p) for p in source_paths]
+    gcs_uris = [p for p in source_paths if _is_gcs_uri(p)]
+    paths = [Path(p) for p in source_paths if not _is_gcs_uri(p)]
     missing = [p for p in paths if not p.exists()]
     if missing:
         raise FileNotFoundError(f"資料が見つかりません: {[str(p) for p in missing]}")
@@ -218,6 +242,7 @@ def ingest_multimodal(
     parts = [
         types.Part.from_text(text=PROMPT + topic_block + i18n.output_directive(lang)),
         *_build_parts(paths),
+        *_build_gcs_parts(gcs_uris),
     ]
 
     response = retry.generate(

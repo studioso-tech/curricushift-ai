@@ -596,10 +596,21 @@ async function uploadFiles(files, note = '') {
   const thinking = addThinking(t('think.ingest'));
 
   const fd = new FormData();
-  for (const f of files) fd.append('files', f, f.name);
-  fd.append('lang', currentLang());
+  const gcsRefs = [];
 
   try {
+    // 大きいファイル（音声メモなど）は Cloud Run を通さず GCS へ直送する。
+    // 通せば 32MB の壁に当たる。小さい資料は今まで通り multipart で送る。
+    for (const f of files) {
+      if (f.size > DIRECT_UPLOAD_THRESHOLD) {
+        gcsRefs.push(await uploadToGcsDirect(f));
+      } else {
+        fd.append('files', f, f.name);
+      }
+    }
+    fd.append('gcs_files', JSON.stringify(gcsRefs));
+    fd.append('lang', currentLang());
+
     const res = await fetch(`/api/curricula/${CID}/ingest`, { method: 'POST', body: fd, headers: withUser() });
     const data = await readBody(res);
     thinking.remove();
@@ -617,6 +628,35 @@ async function uploadFiles(files, note = '') {
   } finally {
     setBusy(false);
   }
+}
+
+// これを超えたファイルは Cloud Run を経由させず、ブラウザから直接 GCS へ送る。
+const DIRECT_UPLOAD_THRESHOLD = 8 * 1024 * 1024;
+
+async function uploadToGcsDirect(file) {
+  const sessionRes = await fetch(`/api/curricula/${CID}/upload-session`, {
+    method: 'POST',
+    headers: withUser({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      filename: file.name,
+      content_type: file.type || 'application/octet-stream',
+    }),
+  });
+  if (!sessionRes.ok) {
+    throw new Error(`upload-session: HTTP ${sessionRes.status}`);
+  }
+  const { upload_url, gcs_uri } = await sessionRes.json();
+
+  const putRes = await fetch(upload_url, {
+    method: 'PUT',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  });
+  if (!putRes.ok) {
+    throw new Error(`GCS PUT: HTTP ${putRes.status}`);
+  }
+
+  return { gcs_uri, filename: file.name };
 }
 
 function presentFindings(data) {

@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import uuid
 from contextlib import asynccontextmanager, contextmanager
 import shutil
 import tempfile
@@ -374,10 +375,41 @@ def set_topic(curriculum_id: str, body: TopicRequest) -> dict:
     }
 
 
+class UploadSessionRequest(BaseModel):
+    filename: str
+    content_type: str = "application/octet-stream"
+
+
+@app.post("/api/curricula/{curriculum_id}/upload-session")
+def create_upload_session(curriculum_id: str, body: UploadSessionRequest, request: Request) -> dict:
+    """大きな資料（音声など）を Cloud Run を経由せず GCS へ直送するための入口。
+
+    Cloud Run のリクエストサイズ上限（32MB）は、経由させない限り回避できない。
+    ここで発行するのはバケットへの一回限りの書き込み許可証（resumable upload
+    session）で、ブラウザはこれを使って直接 GCS へ PUT する。
+    """
+    from app import media_store
+
+    safe_name = Path(body.filename or "upload").name
+    blob_name = f"{curriculum_id}/{uuid.uuid4().hex}_{safe_name}"
+    session_uri = media_store.create_upload_session(
+        blob_name, body.content_type, origin=request.headers.get("origin")
+    )
+    if session_uri is None:
+        raise HTTPException(status_code=503, detail="アップロード用の保管庫が使えません")
+
+    return {
+        "upload_url": session_uri,
+        "gcs_uri": f"gs://{media_store.BUCKET}/{media_store.UPLOAD_PREFIX}/{blob_name}",
+        "filename": safe_name,
+    }
+
+
 @app.post("/api/curricula/{curriculum_id}/ingest")
 async def ingest(
     curriculum_id: str,
-    files: list[UploadFile] = File(...),
+    files: list[UploadFile] = File(default_factory=list),
+    gcs_files: str = Form("[]"),
     lang: str = Form(i18n.DEFAULT),
 ) -> dict:
     """散らかった資料を一括で受け取り、資料間の構造を抽出して逆質問を返す。
@@ -392,17 +424,30 @@ async def ingest(
     from app.tools.ingest import ingest_multimodal
     from app.tools.socratic import socratic_probe
 
-    if not files:
+    try:
+        gcs_items = json.loads(gcs_files) if gcs_files else []
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="gcs_files が不正な形式です")
+
+    if not files and not gcs_items:
         raise HTTPException(status_code=400, detail="資料が1件も送られていません")
 
     tmpdir = Path(tempfile.mkdtemp(prefix="curricushift_"))
     paths: list[str] = []
+    source_names: list[str] = []
     try:
         for upload in files:
             name = Path(upload.filename or "unnamed").name
             dest = tmpdir / name
             dest.write_bytes(await upload.read())
             paths.append(str(dest))
+            source_names.append(name)
+
+        # ブラウザから直接 GCS へ送った資料は URI だけを受け取る。
+        # ここではダウンロードしない（すれば直送した意味が消える）。
+        for item in gcs_items:
+            paths.append(item["gcs_uri"])
+            source_names.append(Path(item.get("filename", item["gcs_uri"])).name)
 
         lang = i18n.normalize(lang)
 
@@ -439,7 +484,7 @@ async def ingest(
         _ingest_state_ref(curriculum_id).set(
             {
                 "result": result.model_dump(mode="json"),
-                "source_names": [Path(p).name for p in paths],
+                "source_names": source_names,
             }
         )
         save_curriculum(

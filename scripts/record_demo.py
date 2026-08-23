@@ -73,6 +73,12 @@ FILES = [
 ]
 
 TOPIC = "I want to explain my cooking instincts to my students"
+# ヒヤリング（出口・前提知識）— 資料を渡す前に訊かれる2問。
+# 選択肢は押さず自由記述で答える。定型文だと後段のカリキュラムが浅くなる
+# （answer_probes と同じ理由）。
+OUTCOME_ANSWER = "I want to teach this to my students, not just get better at it myself."
+PRIOR_LEVEL_ANSWER = ("I've been cooking by feel for years, but I can't explain the science "
+                      "behind why any of it works.")
 ANSWER_1 = ("I teach a small cooking class. I want to explain the science behind the timing "
             "I judge by feel, so my students can reproduce it without years of practice.")
 ANSWER_2 = ("No formal food science background. I learn by doing, so I would rather start "
@@ -151,6 +157,23 @@ def wait_settled(page: Page, timeout: int) -> None:
     page.wait_for_timeout(1200)
 
 
+def click_choice(page: Page, label: str) -> None:
+    """ヒヤリングの選択肢ボタンを押す。文言ではなく完全一致で探す。
+
+    資料の有無（intake_materials）は選択肢を押さないと自由記述が
+    「資料なしで組む」に倒れてしまうため、ここだけは必ずクリックで通す。
+    """
+    page.evaluate(
+        """(want) => {
+            const b = [...document.querySelectorAll('#log .choices button')]
+                .filter(x => !x.disabled).find(x => x.textContent === want);
+            if (!b) throw new Error('選択肢が見つからない: ' + want);
+            b.click();
+        }""",
+        label,
+    )
+
+
 def node_count(page: Page) -> int:
     return page.eval_on_selector_all("#canvas .node", "els => els.length")
 
@@ -192,7 +215,23 @@ def phase_a(browser) -> None:
     print("  学習テーマを入力…")
     type_slowly(page, "#input", TOPIC, delay=0)
     page.click("#send")
-    page.wait_for_timeout(2500)
+    page.wait_for_timeout(1800)
+
+    print("  出口（学習の目的）に回答…")
+    page.wait_for_function("() => !document.querySelector('#input').disabled", timeout=30_000)
+    type_slowly(page, "#input", OUTCOME_ANSWER, delay=0)
+    page.click("#send")
+    page.wait_for_timeout(1800)
+
+    print("  前提知識に回答…")
+    page.wait_for_function("() => !document.querySelector('#input').disabled", timeout=30_000)
+    type_slowly(page, "#input", PRIOR_LEVEL_ANSWER, delay=0)
+    page.click("#send")
+    page.wait_for_timeout(1800)
+
+    print("  資料ありを選択…")
+    click_choice(page, "I have some material")
+    page.wait_for_timeout(1200)
 
     print("  資料8点を添付…")
     page.set_input_files("#picker", [str(ROOT / f) for f in FILES])
@@ -630,7 +669,24 @@ def cut_02_03(page: Page) -> float:
 
     type_slowly(page, "#input", TOPIC)
     page.click("#send")
-    page.wait_for_timeout(3000)
+    page.wait_for_timeout(1800)
+
+    # ヒヤリング2問（出口・前提知識）。資料の話をする前にここを通る。
+    # 編集では取り込み待ちと同じ「早送りで畳む」区間に含める——
+    # ナレーションは資料を渡す場面に合わせて別トラックで当てるので、
+    # ここが伸びても尺の同期は崩れない。
+    page.wait_for_function("() => !document.querySelector('#input').disabled", timeout=30_000)
+    type_slowly(page, "#input", OUTCOME_ANSWER)
+    page.click("#send")
+    page.wait_for_timeout(1800)
+
+    page.wait_for_function("() => !document.querySelector('#input').disabled", timeout=30_000)
+    type_slowly(page, "#input", PRIOR_LEVEL_ANSWER)
+    page.click("#send")
+    page.wait_for_timeout(1800)
+
+    click_choice(page, "I have some material")
+    page.wait_for_timeout(1200)
 
     page.click("#attach")          # クリップを押す動作を画に残す
     page.wait_for_timeout(600)

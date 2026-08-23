@@ -201,7 +201,10 @@ setInputFiles('#picker', [
 |---|---|---|
 | A-1 | `demo_reset.py`（**--seed を付けない**）を実行 | 「投入なし」と表示 |
 | A-2 | `?c=demo` を開き、`EN` に切り替え | 画面が英語 |
-| A-3 | 学習テーマを入力: `I want to explain my cooking instincts to my students` | 資料を求める応答 |
+| A-3 | 学習テーマを入力: `I want to explain my cooking instincts to my students` | **出口**を訊かれる |
+| A-3a | 自由文で回答: `I want to teach this to my students, not just get better at it myself.` | **前提知識**を訊かれる |
+| A-3b | 自由文で回答: `I've been cooking by feel for years, but I can't explain the science behind why any of it works.` | 「資料はありますか」を訊かれる |
+| A-3c | ボタン `I have some material` を押す（自由文で答えると資料なし経路に倒れる） | 資料を求める応答 |
 | A-4 | 英語資料8点を投入（3-1参照） | 逆質問が2問出る |
 | A-5 | 逆質問に回答（下記「回答文」参照） | ノードが7〜8個描かれる |
 | A-6 | **ステップ1をスライドで開き、図解と挿絵を生成** | 両方表示される |
@@ -389,22 +392,31 @@ URL: `https://curricushift-ey72bv777a-uc.a.run.app/?c=take_a`
 ## カット C-2 ／ `cut_02_ingest.mp4`
 ### 対応：場面2（資料の取り込み）／ 尺 30秒（実時間は50〜90秒。編集で早送り）
 
+> **2026-08-23〜**: テーマ送信の直後は「資料を求める応答」ではなく、
+> **出口・前提知識のヒヤリング2問**が先に挟まる。この2問に答えてから
+> 初めて「資料はありますか」に進み、資料の添付フローに入る。
+
 | # | 操作 |
 |---|---|
 | 1 | 選択肢ではなく `#input` に自分で入力する: `I want to explain my cooking instincts to my students` |
 | 2 | `#send` |
-| 3 | 資料を求める応答を待つ |
-| 4 | **クリップ（`#attach`）を押す動作を撮る** |
-| 5 | 英語資料8点を投入（3-1の方法） |
-| 6 | 添付が会話欄に**8個並ぶ**のを撮る（**種類がばらばらなことが見えるように**） |
-| 7 | `#send` |
-| 8 | 逆質問が出るまで待つ（50〜90秒） |
-| 9 | 逆質問を 5秒撮る |
+| 3 | **出口**を訊かれる。選択肢は押さず `#input` に自分で入力: `I want to teach this to my students, not just get better at it myself.` → `#send` |
+| 4 | **前提知識**を訊かれる。同じく自由文で入力: `I've been cooking by feel for years, but I can't explain the science behind why any of it works.` → `#send` |
+| 5 | **「資料はありますか」**を訊かれる。ここは**必ずボタンを押す**（`I have some material`）——自由文で答えると資料なし経路に倒れる |
+| 6 | **クリップ（`#attach`）を押す動作を撮る** |
+| 7 | 英語資料8点を投入（3-1の方法） |
+| 8 | 添付が会話欄に**8個並ぶ**のを撮る（**種類がばらばらなことが見えるように**） |
+| 9 | `#send` |
+| 10 | 逆質問が出るまで待つ（50〜90秒） |
+| 11 | 逆質問を 5秒撮る |
 
 **成功の確認**
 - 添付一覧に **PNG・PDF・MD・TXT・WAV が混在**して見えている
 - 逆質問が**2問**返っている
 - 逆質問が資料の中身に触れている（例: `Your notes show ongoing kitchen trials...`）
+
+**編集の指示（追加）**: 手順3〜5のヒヤリング2問は、取り込み待ちと同じ早送り区間に含めてよい。
+ナレーションは資料を渡す場面に別トラックで当てるため、尺の同期には影響しない。
 
 **撮り直す条件**
 - エラーが出た → **エラー画面は編集で消せない。必ず撮り直す**

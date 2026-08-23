@@ -53,6 +53,36 @@ const STRINGS = {
       + 'では、手元にある資料をまとめて渡してください。'
       + '講義PDF、走り書きのメモ、撮っただけの板書写真、聞き返していない音声メモ。'
       + '整理されていなくて構いません。散らかったままの方が、むしろ手がかりが多く残っています。',
+    // ヒヤリング（資料より先に学習者を知る）。
+    // 入口で訊くのは goal / outcome / prior_level の3つだけ。
+    // 残りは学習が進む中でエージェントが埋める。訊きすぎると離脱する。
+    'chat.askOutcome':
+      'その学びの**出口**はどこですか。\n'
+      + '同じ題材でも、自分でやるのか人に教えるのかで、組み方が変わります。',
+    'chat.outcomePractice': '自分で実践できるようになりたい',
+    'chat.outcomeTeach': '人に教える・説明できるようになりたい',
+    'chat.outcomeExam': '資格・試験に合格したい',
+    'chat.outcomeUndecided': 'まだ決まっていない',
+    'chat.askPriorLevel':
+      'いま、この分野はどのくらいご存じですか。\n'
+      + 'ざっくりで構いません。**正確でなくて大丈夫です**——'
+      + '実際の理解度は、この先の理解度チェックで分かります。',
+    'chat.priorNone': 'まったくの初学者',
+    'chat.priorSome': '基本は知っているが、体系立っていない',
+    'chat.priorPractice': '実務でやっているが、理屈は説明できない',
+    // 資料の有無を訊く。ここで初めて資料の話になる。
+    'chat.askHasMaterials':
+      'ありがとうございます。ここまでで、道を引く準備ができました。\n\n'
+      + '最後に——**手元に資料はありますか。**\n'
+      + '講義PDF、走り書きのメモ、撮っただけの板書写真、聞き返していない音声メモ。'
+      + '整理されていなくて構いません。渡していただけると、'
+      + '**あなた自身の言い方**に合わせて組めます。',
+    'chat.hasMaterials': '資料があります',
+    'chat.noMaterials': '手元に資料はありません',
+    // 資料なしで始めるときの案内。後から渡せることを必ず伝える。
+    'chat.buildingWithoutMaterials':
+      'わかりました。伺った内容だけで、まず道を引きます。\n'
+      + '資料が見つかったら、**いつでもクリップから渡してください**。',
     'chat.recap':
       '「{title}」の続きですね。\n'
       + '学習中に感じたことを何でも書いてください。'
@@ -235,6 +265,37 @@ const STRINGS = {
       + 'Now hand me whatever material you have: lecture PDFs, scribbled notes, '
       + 'photos of a whiteboard you never revisited, voice memos you never played back. '
       + "It doesn't need to be organized. Messy material leaves more clues, not fewer.",
+    // Intake (know the learner before asking for materials).
+    // Only goal / outcome / prior_level are asked at the door.
+    // The rest fills in as learning proceeds. Asking more loses people.
+    'chat.askOutcome':
+      'Where does this learning **come out**?\n'
+      + 'The same subject is built differently depending on whether you will '
+      + 'do it yourself or teach it to someone else.',
+    'chat.outcomePractice': 'I want to be able to do it myself',
+    'chat.outcomeTeach': 'I want to teach or explain it to others',
+    'chat.outcomeExam': 'I want to pass an exam or certification',
+    "chat.outcomeUndecided": "I have not decided yet",
+    'chat.askPriorLevel':
+      'How much of this do you already know?\n'
+      + 'Rough is fine. **It does not need to be accurate** — your real level '
+      + 'will show up in the comprehension checks later.',
+    'chat.priorNone': 'Complete beginner',
+    'chat.priorSome': 'I know the basics, but not in any order',
+    'chat.priorPractice': 'I do it at work, but cannot explain why it works',
+    // Now, and only now, ask about materials.
+    'chat.askHasMaterials':
+      'Thank you. That is enough to draw a route.\n\n'
+      + 'One last thing — **do you have any material on hand?**\n'
+      + 'Lecture PDFs, scribbled notes, photos of a whiteboard you never '
+      + 'revisited, voice memos you never played back. It does not need to be '
+      + 'organized. If you hand them over, I can build this in **your own words**.',
+    'chat.hasMaterials': 'I have some material',
+    'chat.noMaterials': 'I have nothing on hand',
+    // Starting without materials. Always say they can add them later.
+    'chat.buildingWithoutMaterials':
+      'Understood. I will draw the route from what you told me.\n'
+      + 'If you find material later, **hand it over any time using the clip**.',
     'chat.recap':
       'Picking up "{title}".\n'
       + 'Tell me anything you notice while you study. Too hard, already know this, '

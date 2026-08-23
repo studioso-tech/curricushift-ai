@@ -166,7 +166,9 @@ const bridgeBox = document.getElementById('bridge');
 let staged = [];
 
 /** 会話の段階。何を待っているかで入力の扱いが変わる。 */
-let phase = 'idle';        // idle | ingesting | asking | building | active
+let phase = 'idle';        // idle | topic | intake_outcome | intake_prior
+                           // | intake_materials | ingesting | asking
+                           // | building | active
 let pendingQuestions = []; // 逆質問と、その回答
 let lastView = null;
 
@@ -265,8 +267,17 @@ function addThinking(label) {
   return wrap;
 }
 
-/** 選択肢のチップ。押すとその場で回答として送られる。 */
+/** 選択肢のチップ。押すとその場で回答として送られる。
+ *
+ * 新しい組を出すときは、**それまでの組をすべて無効にする。**
+ * 以前は押した組だけを無効にしていた。選択肢が1度しか出ない作りでは
+ * 問題にならなかったが、ヒヤリングで4回続けて出すようにしたところ、
+ * 最初のテーマ例が最後まで押せる状態で残った（実機で発覚）。
+ * answered questions の選択肢を押せると、会話の順序が壊れる。
+ */
 function addChoices(col, options, onPick, keys = null) {
+  logBox.querySelectorAll('.choices button').forEach(b => { b.disabled = true; });
+
   const box = document.createElement('div');
   box.className = 'choices';
   // 由来があれば残す。言語を切り替えたときに文言を差し替えるため。
@@ -389,6 +400,26 @@ function greet() {
   input.focus();
 }
 
+/* ヒヤリング（資料より先に、学習者を知る）
+ *
+ * 以前は学習テーマの直後に資料を求めていた。そのため手元に資料が無い人は
+ * そこで詰み、何を書いても同じ案内文が返るだけだった（実地テストで判明）。
+ *
+ * 入口で訊くのは3つだけ。判定基準は「これが無いと最初のDAGが一本も引けないか」。
+ *
+ *   goal        題材が決まらない        → 必須
+ *   outcome     構成が大きく変わる      → 必須。後から直すコストが高い
+ *   prior_level どこから始めるか決まらない → 必須
+ *
+ * 残り（使える時間・期日・既習分野）は訊かない。走りながら埋まる。
+ * とくに既習分野を訊いてはいけない。「もう知っている分野は？」と訊いても
+ * 学習者は正確に答えられない。クイズ1問の方が確実で、
+ * それはこの製品の主張そのもの（Their answers know first）。
+ */
+
+/** ヒヤリングで集めた回答。/build へ渡して構造に反映させる。 */
+let intakeAnswers = [];
+
 async function submitTopic(topic) {
   addMsg('user', { text: topic });
   setBusy(true);
@@ -399,17 +430,120 @@ async function submitTopic(topic) {
       body: JSON.stringify({ topic, lang: currentLang() }),
     });
     if (!res.ok) throw new Error('failed');
-    phase = 'idle';
-    const { col } = addMsg('agent', {
-      text: t('chat.askMaterials', { topic }),
-      key: 'chat.askMaterials', vars: { topic },
-    });
-    addDropInvite(col);
+    intakeAnswers = [{ question: t('chat.askTopic'), answer: topic }];
+    askOutcome();
   } catch (err) {
     addMsg('agent', { text: t('err.network', { e: err }) });
   } finally {
     setBusy(false);
     input.focus();
+  }
+}
+
+/** 出口を訊く。3択＋「まだ決まっていない」。
+ *
+ * 「まだ決まっていない」を必ず用意する。無いと、迷っている学習者が
+ * 適当に選び、**間違った前提で組まれたことに誰も気づけない**。
+ * MutationType.NO_CHANGE を用意した理由と同じ構造で、
+ * 「該当なし」の逃げ場が無いと嘘が入る。
+ */
+function askOutcome() {
+  phase = 'intake_outcome';
+  const { col } = addMsg('agent', { text: t('chat.askOutcome'), key: 'chat.askOutcome' });
+  const keys = [
+    'chat.outcomePractice',
+    'chat.outcomeTeach',
+    'chat.outcomeExam',
+    'chat.outcomeUndecided',
+  ];
+  addChoices(col, keys.map(t), (picked) => {
+    addMsg('user', { text: picked });
+    intakeAnswers.push({ question: t('chat.askOutcome'), answer: picked });
+    askPriorLevel();
+  }, keys);
+}
+
+/** 前提知識を訊く。**申告ベースで、正確でなくてよい。**
+ *
+ * ここで得るのは最初の道を引くための足がかりであって、確定値ではない。
+ * 実際の水準はこの後の理解度チェックで判明し、そこで構造が直る。
+ * だから1問で足りる。厳密に訊こうとするほど離脱を招く。
+ *
+ * 自由入力も受け付ける（選択肢に収まらない水準の人がいるため）。
+ */
+function askPriorLevel() {
+  phase = 'intake_prior';
+  const { col } = addMsg('agent', {
+    text: t('chat.askPriorLevel'), key: 'chat.askPriorLevel',
+  });
+  const keys = ['chat.priorNone', 'chat.priorSome', 'chat.priorPractice'];
+  addChoices(col, keys.map(t), (picked) => {
+    submitPriorLevel(picked);
+  }, keys);
+}
+
+function submitPriorLevel(text) {
+  addMsg('user', { text });
+  intakeAnswers.push({ question: t('chat.askPriorLevel'), answer: text });
+  askHasMaterials();
+}
+
+/** ここで初めて資料の話をする。無くても先へ進める。 */
+function askHasMaterials() {
+  phase = 'intake_materials';
+  const { col } = addMsg('agent', {
+    text: t('chat.askHasMaterials'), key: 'chat.askHasMaterials',
+  });
+  const keys = ['chat.hasMaterials', 'chat.noMaterials'];
+  addChoices(col, keys.map(t), (picked, index) => {
+    addMsg('user', { text: picked });
+    // 文言ではなく位置で判定する。言語を切り替えると文字列は変わる。
+    if (index === 0) {
+      phase = 'idle';
+      const topic = intakeAnswers[0].answer;
+      const invite = addMsg('agent', {
+        text: t('chat.askMaterials', { topic }),
+        key: 'chat.askMaterials', vars: { topic },
+      });
+      addDropInvite(invite.col);
+    } else {
+      buildWithoutMaterials();
+    }
+  }, keys);
+}
+
+/** 資料なしで、ヒヤリングの結果だけからカリキュラムを組む。 */
+async function buildWithoutMaterials() {
+  addMsg('agent', {
+    text: t('chat.buildingWithoutMaterials'), key: 'chat.buildingWithoutMaterials',
+  });
+  phase = 'building';
+  setBusy(true);
+  const thinking = addThinking(t('think.build'));
+  try {
+    const res = await fetch(`/api/curricula/${CID}/build`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answers: intakeAnswers, lang: currentLang() }),
+    });
+    const data = await readBody(res);
+    thinking.remove();
+    if (!res.ok) {
+      addMsg('agent', { text: data.detail || t('err.build') });
+      phase = 'idle';
+      return;
+    }
+    phase = 'active';
+    const { col } = addMsg('agent', {
+      text: t('chat.builtAs', { title: data.title, rationale: data.ordering_rationale }),
+    });
+    addQuickChoices(col);
+  } catch (err) {
+    thinking.remove();
+    addMsg('agent', { text: t('err.network', { e: err }) });
+    phase = 'idle';
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -548,8 +682,15 @@ async function buildCurriculum() {
   setBusy(true);
   const thinking = addThinking(t('think.build'));
 
-  const answers = pendingQuestions.filter(q => q.answer)
-    .map(q => ({ question: q.text, answer: q.answer }));
+  // ヒヤリングの回答も一緒に送る。
+  //
+  // 逆質問の回答だけを送っていたため、入口で訊いた出口や前提水準が
+  // 構造に反映されていなかった。訊いたのに使わないなら訊く意味がない。
+  const answers = [
+    ...intakeAnswers,
+    ...pendingQuestions.filter(q => q.answer)
+      .map(q => ({ question: q.text, answer: q.answer })),
+  ];
 
   try {
     const res = await fetch(`/api/curricula/${CID}/build`, {
@@ -605,6 +746,30 @@ async function sendUtterance(text) {
   // 会話の最初。入力は学習テーマとして扱う。
   if (phase === 'topic') {
     submitTopic(text.trim());
+    return;
+  }
+
+  // ヒヤリング中の自由記述。選択肢に収まらない答えを受け止める。
+  //
+  // 出口（3択）は選択肢で答えてもらう前提だが、「両方やりたい」のような
+  // 答えを打つ人がいる。そのまま記録して次へ進める。
+  // 選択肢を押すまで先へ行けない作りにすると、そこで詰む。
+  if (phase === 'intake_outcome') {
+    addMsg('user', { text });
+    intakeAnswers.push({ question: t('chat.askOutcome'), answer: text });
+    askPriorLevel();
+    return;
+  }
+  if (phase === 'intake_prior') {
+    submitPriorLevel(text);
+    return;
+  }
+  if (phase === 'intake_materials') {
+    // 「資料はあるが今は手元に無い」等。判断がつかないので訊き直さず、
+    // 記録して資料なしで組む。資料は後からいつでも渡せる。
+    addMsg('user', { text });
+    intakeAnswers.push({ question: t('chat.askHasMaterials'), answer: text });
+    buildWithoutMaterials();
     return;
   }
 
@@ -1178,6 +1343,9 @@ document.getElementById('reset').addEventListener('click', async () => {
     await fetch(`/api/curricula/${CID}`, { method: 'DELETE' });
     logBox.innerHTML = '';
     pendingQuestions = [];
+    // ヒヤリングの回答も消す。残すと、前の学習の出口や前提水準が
+    // 次のカリキュラムに混ざる。
+    intakeAnswers = [];
     firstPaint = true;
     prevSignature = new Map();
     videoState = {};

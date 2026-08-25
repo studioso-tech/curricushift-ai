@@ -1,18 +1,37 @@
-# CurricuShift AI — Python 依存関係
-# NOTE(Phase 1): バージョンは Phase 7 の本番検証時に固定（ピン留め）する。
+# Wayfinder — Python 依存関係
+#
+# **バージョンは固定する。範囲指定にしてはいけない。**
+#
+# 2026-08-25、固定していなかったために本番が落ちた。コードは一行も変えて
+# いないのに、再ビルドで google-api-core が 2.34.0 → 2.35.0 に上がり、
+# データベースID "(default)" が URL エンコードされて送られるようになって、
+# 全ての Firestore 読み取りが 400 Invalid database id %28default%29 になった。
+# 地図もクイズも開けず、旧リビジョンへ切り戻して復旧した。
+#
+# **犯人は直接の依存ではなく、その下の google-api-core だった。**
+# firestore を固定しても直らず、動いているイメージと壊れたイメージの
+# pip freeze を突き合わせて初めて分かった。間接依存も固定する理由がこれ。
+#
+# 上げるときは、上げてから本番で1画面でも通すこと。ビルドが通ることと
+# 動くことは別である。
 
-google-adk
-google-cloud-firestore
-google-cloud-aiplatform
-google-genai
+google-adk==2.7.1
+google-cloud-firestore==2.28.1
+google-cloud-aiplatform==1.165.1
+google-cloud-storage==3.13.1
+google-genai==2.18.1
 
-fastapi
-uvicorn[standard]
-pydantic>=2
-python-dotenv
+# 直接は使わないが、上記の下で Firestore の宛先URLを組み立てている。
+# 2.35.0 で本番が全滅した（上記）。上げるときは本番で必ず動作確認すること。
+google-api-core==2.34.0
+
+fastapi==0.141.1
+uvicorn[standard]==0.52.4
+pydantic==2.13.4
+python-dotenv==1.2.3
 
 # ローカル開発でのTLS傍受対策（OSの証明書ストアを使う）。詳細は app/local_tls.py
-truststore
+truststore==0.10.4
 
 # ファイルアップロード（FastAPI の UploadFile に必要）
-python-multipart
+python-multipart==0.0.32

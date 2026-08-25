@@ -66,6 +66,30 @@ def load_slots(curriculum_id: str) -> LearningSlots:
     return LearningSlots(**snap.to_dict())
 
 
+def save_quiz(curriculum_id: str, quiz) -> None:
+    """出題したクイズを保存する。
+
+    採点のたびに設問を作り直すと、Gemini の出力が揺れて文言が変わり、
+    画面に出ている設問と違うものを基準に採点してしまう（実測）。
+    出題時点のものをそのまま引けるようにしておく。
+    """
+    _state(curriculum_id, "quiz_cache").set(
+        {quiz.node_id: quiz.model_dump(mode="json")}, merge=True
+    )
+
+
+def load_quiz(curriculum_id: str, node_id: str):
+    from app.tools.quiz import Quiz
+
+    snap = _state(curriculum_id, "quiz_cache").get()
+    if not snap.exists:
+        return None
+    data = (snap.to_dict() or {}).get(node_id)
+    if data is None:
+        return None
+    return Quiz(**data)
+
+
 # ---------------------------------------------------------------------------
 # 辞書の構築
 # ---------------------------------------------------------------------------

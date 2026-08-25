@@ -1975,14 +1975,18 @@ async function fetchQuiz(node, body) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              question_text: q.text, answer: ta.value, lang: currentLang(),
+              question_text: q.text, question_id: q.id, answer: ta.value, lang: currentLang(),
             }),
           });
         const r = await readBody(res);
+        // サーバー側の失敗を、そのまま「あと少しです」として描画してはいけない。
+        // r.correct が無いだけで partial 扱いになり、採点が動いていないことが
+        // 学習者から見えなくなる（実際にこれで「進めない」と報告された）。
+        if (!res.ok) throw new Error(r.detail || t('quiz.failed'));
         status.textContent = '';
         renderGrade(result, r);
       } catch (err) {
-        status.textContent = String(err);
+        status.textContent = String(err.message || err);
       } finally {
         grade.disabled = false;
         ta.disabled = false;

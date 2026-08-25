@@ -630,6 +630,9 @@ def get_quiz(request: Request, curriculum_id: str, node_id: str, lang: str = i18
 
     with spend(request, "quiz", curriculum_id=curriculum_id, node_id=node_id):
         quiz = generate_quiz(node, lang=i18n.normalize(lang))
+    # 採点時にこの設問・基準をそのまま引けるよう保存する。作り直すと
+    # 文言が揺れて、画面の設問と違うものを基準に採点してしまう（実測）。
+    knowledge.save_quiz(curriculum_id, quiz)
     # expected_points は答え合わせの基準なので学習者には返さない。
     # 返すと画面のソースを見れば答えが分かってしまう。
     return {
@@ -641,6 +644,7 @@ def get_quiz(request: Request, curriculum_id: str, node_id: str, lang: str = i18
 
 class GradeRequest(BaseModel):
     question_text: str
+    question_id: str = ""
     answer: str
     lang: str = i18n.DEFAULT
 
@@ -649,9 +653,10 @@ class GradeRequest(BaseModel):
 def post_grade(curriculum_id: str, node_id: str, body: GradeRequest) -> dict:
     """答えを採点する。
 
-    出題時の expected_points をサーバー側に保持していないため、
-    採点のたびに設問を作り直して基準を得る。デモの範囲では十分だが、
-    本番運用では出題結果を保存して引き当てるべき（要点が毎回変わるため）。
+    出題時に保存しておいた設問を question_id で引き当てる。作り直して
+    テキスト一致で探すと、Gemini の出力の揺れで画面の設問と違うものを
+    基準にしてしまう（実測）。保存が無い場合だけ、フォールバックとして
+    作り直す。
     """
     from app.tools import adapt
     from app.tools.quiz import generate_quiz, grade
@@ -661,10 +666,17 @@ def post_grade(curriculum_id: str, node_id: str, body: GradeRequest) -> dict:
         raise HTTPException(status_code=404, detail=f"ノード {node_id} が見つかりません")
 
     lang = i18n.normalize(body.lang)
-    quiz = generate_quiz(node, lang=lang)
-    question = next(
-        (q for q in quiz.questions if q.text == body.question_text), quiz.questions[0]
-    )
+    question = None
+    cached = knowledge.load_quiz(curriculum_id, node_id)
+    if cached is not None:
+        question = next(
+            (q for q in cached.questions if q.question_id == body.question_id), None
+        )
+    if question is None:
+        quiz = generate_quiz(node, lang=lang)
+        question = next(
+            (q for q in quiz.questions if q.text == body.question_text), quiz.questions[0]
+        )
     result = grade(question, body.answer, lang=lang)
 
     # --- 採点結果をカリキュラムへ還す ------------------------------------

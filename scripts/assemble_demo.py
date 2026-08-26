@@ -88,6 +88,13 @@ class Piece:
     narration: tuple[int, ...] = ()
     segments: list[Segment] = field(default_factory=list)
     fixed_seconds: float | None = None  # 音声が無い場面の尺
+    # 静止画を複数枚めくる場合の、2枚目以降と配分比。
+    #
+    # 場面8は構成図1枚を45秒映していたが、それだけでは「図を描いた」以上の
+    # ことを示せない。実際に Google Cloud で動いている画面を続けて出す。
+    # 構成図には読む時間が要るので、比率で長めに割り当てる。
+    stills: list[str] = field(default_factory=list)
+    still_weights: list[float] = field(default_factory=list)
 
 
 PLAN: list[Piece] = [
@@ -138,8 +145,19 @@ PLAN: list[Piece] = [
     Piece("07_multimodal", "cut_07_multimodal.mp4", (7,),
           segments=[Segment(0, None, None, "1枚あたりの長さで調整")]),
 
+    # 構成図のあと、実際に動いている Google Cloud の画面を続けて出す。
+    # 「図の通りに作った」ではなく「図の通りに動いている」を示すため。
+    # ナレーションは Cloud Run → Firestore の順に触れるので、画面もその順で並べる。
     Piece("08_architecture", "cut_08_architecture.png", (8,),
-          segments=[Segment(0, None, 1.0, "静止画。音声の長さぶん映す")]),
+          segments=[Segment(0, None, 1.0, "静止画。音声の長さぶん映す")],
+          stills=[
+              "../gcp_shots/gcp_1_cloudrun_revisions.png",
+              "../gcp_shots/gcp_2_cloudrun_logs.png",
+              "../gcp_shots/gcp_3_firestore_nodes.png",
+              "../gcp_shots/gcp_4_firestore_vocabulary.png",
+          ],
+          # 構成図は情報量が多く読む時間が要る。実画面は一目で伝わるので短くてよい。
+          still_weights=[2.6, 1.0, 1.0, 1.0, 1.0]),
 
     Piece("09_closing", "cut_09_closing.mp4", (9,),
           segments=[Segment(0, None, None, "最終形の地図。動きが無いので伸ばせる")]),
@@ -302,10 +320,39 @@ def build_piece(piece: Piece):
     # 静止画は、音声の長さぶんの動画にする。
     if src.suffix.lower() == ".png":
         secs = max(2.0, target)
+        images = [src] + [(CUTS / s).resolve() for s in piece.stills]
+        missing = [p for p in images if not p.exists()]
+        if missing:
+            raise SystemExit(f"静止画が無い: {[str(p) for p in missing]}")
+
+        weights = piece.still_weights or [1.0] * len(images)
+        if len(weights) != len(images):
+            raise SystemExit(
+                f"{piece.name}: 静止画 {len(images)} 枚に対し配分が {len(weights)} 個")
+        unit = secs / sum(weights)
+
+        parts = []
+        for i, (img, w) in enumerate(zip(images, weights)):
+            part = WORK / f"{piece.name}_still{i}.mp4"
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-loop", "1", "-i", str(img),
+                 "-t", f"{unit * w:.2f}",
+                 "-vf", "scale=1440:900:force_original_aspect_ratio=decrease,"
+                        "pad=1440:900:(ow-iw)/2:(oh-ih)/2:color=black,fps=25",
+                 "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "20",
+                 str(part), "-y"], check=True)
+            parts.append(part)
+
+        if len(parts) == 1:
+            parts[0].replace(dest)
+            return dest, secs
+
+        listing = WORK / f"{piece.name}_stills.txt"
+        listing.write_text(
+            "".join(f"file '{p.as_posix()}'\n" for p in parts), encoding="utf-8")
         subprocess.run(
-            ["ffmpeg", "-v", "error", "-loop", "1", "-i", str(src), "-t", f"{secs:.2f}",
-             "-vf", "scale=1440:900,fps=25", "-pix_fmt", "yuv420p",
-             "-c:v", "libx264", "-crf", "20", str(dest), "-y"], check=True)
+            ["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0",
+             "-i", str(listing), "-c", "copy", str(dest), "-y"], check=True)
         return dest, secs
 
     raw = duration(src)

@@ -114,11 +114,22 @@ def _generate_ollama(
         return _json.load(res).get("response", "")
 
 
+# 429 に当たったときの待ち時間（秒）。要素数＋1 が試行回数になる。
+#
+# 1.5秒×1回では足りなかった。混雑は数秒続くことがあり、実際に収録中
+# （2026-08-26）に "The request queue is full" で Gemini まで落ちた。
+# 諦めが早いと、安い Gemma で済む判定を毎回 Gemini に払うことになる。
+#
+# 採点は学習者が答えを書き終えた後の処理で、数秒の上乗せは許容できる。
+# 上限を長く取りすぎると待たせるだけなので、合計 10.5 秒で切る。
+_VERTEX_429_BACKOFF_SEC = (1.5, 3.0, 6.0)
+
+
 def _generate_vertex(prompt: str, *, temperature: float, json_mode: bool) -> str:
     """Vertex AI MaaS の Gemma。
 
     MaaS は共有枠のため 429（throttled / queue is full）が混ざる。
-    実測で 5回中1回。一度だけ間を置いて叩き直す。
+    間を空けながら数回叩き直す。ここで粘るほど Gemini への転落が減る。
     """
     import time
 
@@ -134,7 +145,7 @@ def _generate_vertex(prompt: str, *, temperature: float, json_mode: bool) -> str
         config.response_mime_type = "application/json"
 
     last: Exception | None = None
-    for attempt in range(2):
+    for attempt in range(len(_VERTEX_429_BACKOFF_SEC) + 1):
         try:
             response = _vertex_client().models.generate_content(
                 model=VERTEX_MODEL, contents=prompt, config=config
@@ -144,9 +155,13 @@ def _generate_vertex(prompt: str, *, temperature: float, json_mode: bool) -> str
             last = exc
             if "429" not in str(exc) and "RESOURCE_EXHAUSTED" not in str(exc):
                 raise
-            if attempt == 0:
-                logger.warning("Gemma MaaS が混雑（429）。1.5秒待って再試行します。")
-                time.sleep(1.5)
+            if attempt < len(_VERTEX_429_BACKOFF_SEC):
+                wait = _VERTEX_429_BACKOFF_SEC[attempt]
+                logger.warning(
+                    "Gemma MaaS が混雑（429）。%.1f秒待って再試行します（%d回目）。",
+                    wait, attempt + 1,
+                )
+                time.sleep(wait)
     raise last  # type: ignore[misc]
 
 

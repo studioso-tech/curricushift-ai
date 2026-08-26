@@ -28,8 +28,16 @@ Every study plan is written once and never changes again. Wayfinder rebuilds the
 ### Video demo link
 
 ```
-https://www.youtube.com/watch?v=69tnYPXPT0s
+https://www.youtube.com/watch?v=9ZUPGWITCVk
 ```
+
+3分49秒。2026-08-26 に撮り直した版。**旧版（`69tnYPXPT0s`）は非公開にしてある。**
+差し替えの理由は次の3点。
+
+- ヒヤリング先行フロー（テーマ→出口→前提知識→資料の有無）に画面が変わっていた
+- 場面8に GCP の実画面（Cloud Run のリビジョンとログ、Firestore の nodes と vocabulary）を追加
+- 採点者の表示が `vertex-gemma` になり、ナレーションの「Grading runs on Gemma 4」と一致した
+  （旧版は Vertex の共有枠が 429 で混雑し `gemini` へ落ちていた）
 
 ### "Try it out" links
 
@@ -216,7 +224,13 @@ same step and press "Forgot" on both.
 ## 4. 未完了・要判断
 
 1. **Submitter Type** と **Startup Excellence** の応募可否 — ご判断ください
-2. **README の再現手順** — 未仕上げ。仕上げてから「Yes」にします
-3. **リポジトリの共有** — `testing@devpost.com` と `cloudhackathons@google.com`
-4. **サムネイル画像（3:2）** — 未作成
-5. **動画の2点の不適合** — GCP画面が未収録／早送りの表示が無い
+2. **サムネイル画像（3:2）** — 未作成
+3. **Devpost の該当欄へ新しい動画URLを入力** — 上記の `9ZUPGWITCVk`
+4. **旧動画の削除** — 現在は非公開。新版の公開を確認済みなので削除して差し支えない
+
+### 解決済み（2026-08-26）
+
+- ~~**動画に GCP 画面が無い**~~ → 場面8に Cloud Run とFirestore の実画面を4枚挿入
+- ~~**README の再現手順**~~ → Quickstart（Prerequisites 〜 Deploy）が揃っている。「Yes」でよい
+- ~~**リポジトリの共有**~~ → リポジトリは Public。個別共有は不要
+- ~~**採点者の表示がナレーションと食い違う**~~ → `vertex-gemma` で撮り直し済み

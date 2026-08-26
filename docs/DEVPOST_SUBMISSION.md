@@ -176,7 +176,7 @@ to someone other than its author without the author paying for their study.
 
 | 項目 | 記入内容 |
 |---|---|
-| Submitter Type | **要ご判断**（Individuals / Team / Organization） |
+| Submitter Type | **Individuals**（個人。チームメイトなし） |
 | Country of residence | Japan |
 | Which Category | **Collaborative Partner** |
 | Project start date | **08-19-26**（GCP構築・Phase 1 着手日） |
@@ -188,7 +188,7 @@ to someone other than its author without the author paying for their study.
 | Google Cloud Services | **Cloud Run、Firestore** |
 | Architecture diagram | `media/demo_takes/cuts_final/cut_08_architecture.png` |
 | Google AI Models | Gemini 3.7 Flash / Gemma 4 / Veo 3.1 Fast / gemini-3.1-flash-lite-image / gemini-3.1-flash-tts-preview |
-| Startup Excellence | **要ご判断**（法人 + 法人メールが必要） |
+| Startup Excellence | **応募しない**（法人資格が無いため要件を満たさない） |
 | 記事リンク（任意） | 未公開 |
 | SNS 投稿（任意） | 未投稿 `#AllThingsAgentic Hackathon` |
 
@@ -221,12 +221,26 @@ same step and press "Forgot" on both.
 
 ---
 
-## 4. 未完了・要判断
+## 4. Devpost フォームの入力状況
 
-1. **Submitter Type** と **Startup Excellence** の応募可否 — ご判断ください
-2. **サムネイル画像（3:2）** — 未作成
-3. **Devpost の該当欄へ新しい動画URLを入力** — 上記の `9ZUPGWITCVk`
-4. **旧動画の削除** — 現在は非公開。新版の公開を確認済みなので削除して差し支えない
+**このファイルは原稿。実際に入力済みかどうかは、この節で管理する。**
+会話で決めたことをここへ書き戻さないと、次に読んだとき「要判断」のまま見えて
+同じことを訊き直すことになる（実際にそうなった）。
+
+| ページ | 状態 |
+|---|---|
+| Project overview | **保存済み** |
+| Project details | **保存済み**。ただし動画URLは旧版のはずなので `9ZUPGWITCVk` へ差し替えが要る |
+| Additional info | **未完了**。接続断で入力が失われたまま。上の表を見ながら再入力する |
+
+### 残っている作業
+
+1. **動画URLの差し替え** — `https://www.youtube.com/watch?v=9ZUPGWITCVk`
+2. **Additional info の再入力** — 上の「3. Additional info」の表のとおり
+3. **画像のアップロード** — `media/submission/wayfinder_thumbnail.png`（1350x900、3:2）と
+   `wayfinder_architecture.png`
+4. **最終 Submit**
+5. 旧動画 `69tnYPXPT0s` の削除（現在は非公開。新版の公開確認済みなので削除可）
 
 ### 解決済み（2026-08-26）
 

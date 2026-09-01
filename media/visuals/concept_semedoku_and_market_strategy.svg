@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 460" width="100%" height="100%">
+  <!-- 定義（マーカーなど） -->
+  <defs>
+    <marker id="arrow-sub" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#96a1aa" />
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4fd394" />
+    </marker>
+    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#5fc9d6" />
+    </marker>
+  </defs>
+
+  <!-- 全体タイトル -->
+  <text x="400" y="38" text-anchor="middle" fill="#e8ebed" font-size="20" font-weight="bold">消耗戦を回避する「攻め得（モタレ攻め）」の構造</text>
+
+  <!-- 左パネル：直接攻撃（消耗戦） -->
+  <g transform="translate(40, 60)">
+    <!-- 外枠 -->
+    <rect x="0" y="0" width="340" height="375" rx="8" fill="none" stroke="#3a444c" stroke-width="1.5" />
+    <rect x="0" y="0" width="340" height="42" rx="8" fill="#3a444c" fill-opacity="0.3" />
+    <text x="170" y="27" text-anchor="middle" fill="#96a1aa" font-size="16" font-weight="bold">× 直接攻撃（消耗戦）</text>
+
+    <!-- 囲碁での事象 -->
+    <rect x="15" y="55" width="310" height="75" rx="6" fill="none" stroke="#3a444c" stroke-width="1" />
+    <text x="30" y="78" fill="#96a1aa" font-size="13">囲碁</text>
+    <text x="30" y="100" fill="#e8ebed" font-size="15" font-weight="bold">相手の石を無理に「殺し」にいく</text>
+    <text x="30" y="118" fill="#96a1aa" font-size="13">反撃を受けて自分の陣形も崩れる</text>
+
+    <!-- 下向き矢印 -->
+    <path d="M 170 135 L 170 155" stroke="#96a1aa" stroke-width="1.5" marker-end="url(#arrow-sub)" fill="none" />
+
+    <!-- ビジネスでの事象 -->
+    <rect x="15" y="160" width="310" height="75" rx="6" fill="none" stroke="#3a444c" stroke-width="1" />
+    <text x="30" y="183" fill="#96a1aa" font-size="13">ビジネス</text>
+    <text x="30" y="205" fill="#e8ebed" font-size="15" font-weight="bold">競合との直接的な値下げ・機能競争</text>
+    <text x="30" y="223" fill="#96a1aa" font-size="13">既存のパイをめぐる泥沼の奪い合い</text>
+
+    <!-- 下向き矢印 -->
+    <path d="M 170 240 L 170 260" stroke="#96a1aa" stroke-width="1.5" marker-end="url(#arrow-sub)" fill="none" />
+
+    <!-- 結果 -->
+    <rect x="15" y="265" width="310" height="92" rx="6" fill="none" stroke="#3a444c" stroke-dasharray="4 3" stroke-width="1.5" />
+    <text x="170" y="293" text-anchor="middle" fill="#96a1aa" font-size="14" font-weight="bold">結果：共倒れ・利益消失</text>
+    <text x="170" y="320" text-anchor="middle" fill="#e8ebed" font-size="15">リソースを消費し尽くし、</text>
+    <text x="170" y="342" text-anchor="middle" fill="#e8ebed" font-size="15">勝っても手元に価値が残らない</text>
+  </g>
+
+  <!-- 右パネル：間接戦略（攻め得・新市場開拓） -->
+  <g transform="translate(420, 60)">
+    <!-- 外枠 -->
+    <rect x="0" y="0" width="340" height="375" rx="8" fill="none" stroke="#4fd394" stroke-width="1.5" />
+    <rect x="0" y="0" width="340" height="42" rx="8" fill="#4fd394" fill-opacity="0.12" />
+    <text x="170" y="27" text-anchor="middle" fill="#4fd394" font-size="16" font-weight="bold">◯ 間接戦略（攻め得・モタレ）</text>
+
+    <!-- 囲碁での事象 -->
+    <rect x="15" y="55" width="310" height="75" rx="6" fill="none" stroke="#3a444c" stroke-width="1" />
+    <text x="30" y="78" fill="#5fc9d6" font-size="13">囲碁（攻め得）</text>
+    <text x="30" y="100" fill="#e8ebed" font-size="15" font-weight="bold">石をあえて逃がし、外側に「厚み」を作る</text>
+    <text x="30" y="118" fill="#96a1aa" font-size="13">相手が逃げる手間に乗じて外勢を拡大</text>
+
+    <!-- 下向き矢印 -->
+    <path d="M 170 135 L 170 155" stroke="#5fc9d6" stroke-width="1.5" marker-end="url(#arrow-cyan)" fill="none" />
+
+    <!-- ビジネスでの事象 -->
+    <rect x="15" y="160" width="310" height="75" rx="6" fill="none" stroke="#3a444c" stroke-width="1" />
+    <text x="30" y="183" fill="#5fc9d6" font-size="13">ビジネス（新市場開拓）</text>
+    <text x="30" y="205" fill="#e8ebed" font-size="15" font-weight="bold">競合を局地に縛り、周辺・新領域を展開</text>
+    <text x="30" y="223" fill="#96a1aa" font-size="13">相手の防衛行動を横目に新プラットフォーム構築</text>
+
+    <!-- 下向き矢印 -->
+    <path d="M 170 240 L 170 260" stroke="#4fd394" stroke-width="1.5" marker-end="url(#arrow-green)" fill="none" />
+
+    <!-- 結果 -->
+    <rect x="15" y="265" width="310" height="92" rx="6" fill="#4fd394" fill-opacity="0.08" stroke="#4fd394" stroke-width="1.5" />
+    <text x="170" y="293" text-anchor="middle" fill="#4fd394" font-size="14" font-weight="bold">結果：持続的成長・無傷の優位</text>
+    <text x="170" y="320" text-anchor="middle" fill="#e8ebed" font-size="15">消耗を完全に避けながら、</text>
+    <text x="170" y="342" text-anchor="middle" fill="#5fc9d6" font-size="15" font-weight="bold">広大な新市場（厚み）を独占</text>
+  </g>
+</svg>

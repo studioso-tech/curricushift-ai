@@ -31,7 +31,7 @@ from app.schemas import CurriculumNode
 
 logger = logging.getLogger("curricushift.audio")
 
-TTS_MODEL = "gemini-2.5-flash-tts"
+TTS_MODEL = "gemini-3.1-flash-tts-preview"
 VOICE = "Charon"
 SAMPLE_RATE = 24000
 

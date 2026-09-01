@@ -28,7 +28,7 @@ from google.genai import types  # noqa: E402
 
 from app.config import settings  # noqa: E402
 
-TTS_MODEL = "gemini-2.5-flash-tts"
+TTS_MODEL = "gemini-3.1-flash-tts-preview"
 
 MEMOS = [
     (

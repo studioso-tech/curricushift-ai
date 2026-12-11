@@ -31,7 +31,9 @@ from app.schemas import CurriculumNode
 
 logger = logging.getLogger("curricushift.audio")
 
-TTS_MODEL = "gemini-3.1-flash-tts-preview"
+# gemini-3.1-flash-tts-preview is retired on 2027-02-28 (404 after that).
+# 3.8 TTS is served only from the global location (GOOGLE_GENAI_LOCATION=global).
+TTS_MODEL = "gemini-3.8-flash-tts"
 VOICE = "Charon"
 SAMPLE_RATE = 24000
 
@@ -95,6 +97,27 @@ def have_briefing(nodes: list[CurriculumNode], lang: str) -> bool:
     合成には数分かかる。作り直させるのは待たせるだけで意味がない。
     """
     return media_store.ensure_local(_audio_key(nodes, lang), cached_path(nodes, lang))
+
+
+def _pcm_from_response(data: bytes) -> bytes:
+    """TTS の返りから 16bit の PCM だけを取り出す。
+
+    3.8 の TTS は生の PCM ではなく WAV で返す（頭に RIFF ヘッダ、末尾に C2PA の署名チャンク）。
+    そのまま PCM として書くと、頭にクリック、末尾に大きなノイズが入る。data チャンクだけを使う。
+    旧モデルのように生の PCM が来たときは、そのまま返す。
+    """
+    if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        return data
+    i = 12
+    while i + 8 <= len(data):
+        chunk_id = data[i:i + 4]
+        size = int.from_bytes(data[i + 4:i + 8], "little")
+        if chunk_id == b"data":
+            pcm = data[i + 8:i + 8 + size]
+            # 先頭 10ms を落とす（立ち上がりのクリック対策）
+            return pcm[int(SAMPLE_RATE * 0.010) * 2:]
+        i += 8 + size + (size % 2)
+    raise ValueError("TTS の返りに data チャンクがありません")
 
 
 def _save_wav(path: Path, pcm: bytes) -> None:
@@ -170,7 +193,7 @@ def build_briefing(
             ),
         ),
     )
-    pcm = response.candidates[0].content.parts[0].inline_data.data
+    pcm = _pcm_from_response(response.candidates[0].content.parts[0].inline_data.data)
     _save_wav(out, pcm)
     script_file.write_text(script, encoding="utf-8")
     media_store.keep(_audio_key(target, lang), out, "audio/wav")

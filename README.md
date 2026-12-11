@@ -88,7 +88,7 @@ a Firestore transaction (`app/ledger.py`).
 | Reasoning | Gemini 3.7 Flash (structured output via `response_schema`) |
 | Grading | Gemma 4 — local Ollama → Vertex MaaS → Gemini fallback |
 | Retrieval | Firestore native KNN, `gemini-embedding-2` (1536-dim) |
-| Media | Veo 3.1 Fast, `gemini-3.1-flash-lite-image`, `gemini-3.1-flash-tts-preview` |
+| Media | Veo 3.1 Fast, `gemini-3.1-flash-lite-image`, `gemini-3.8-flash-tts` |
 | Infrastructure | Cloud Run, Firestore, Cloud Storage, Cloud Build |
 | Application | FastAPI, Pydantic v2, server-sent events, vanilla JS |
 
